@@ -1,0 +1,1742 @@
+'use strict';
+
+/* ============ VOXELCRAFT ============
+   Teil 1: Daten & reine Spiel-Logik (headless testbar)
+   ==================================== */
+
+/* ---------- Konstanten ---------- */
+const CHUNK = 16, HEIGHT = 64, SEA = 22, REGION = 64;
+const RENDER_DIST = 4, UNLOAD_DIST = 6;
+const GRAVITY = 26, JUMP_V = 8.6, WALK = 4.5, SPRINT = 7.0, REACH = 6;
+const SEED = 20240117;
+const DAY_LEN = 300;
+
+/* ---------- Blöcke ---------- */
+const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, SAND = 4, LOG = 5, LEAVES = 6, WATER = 7;
+const PLANK = 8, BRICK = 9, GLASS = 10, IRON_ORE = 11, SANDBAG = 12;
+
+const BLOCKS = {
+  [GRASS]:    { name: 'Gras',      tiles: [1, 1, 2, 0, 1, 1],          drop: DIRT },
+  [DIRT]:     { name: 'Erde',      tiles: [2, 2, 2, 2, 2, 2],          drop: DIRT },
+  [STONE]:    { name: 'Stein',     tiles: [3, 3, 3, 3, 3, 3],          drop: STONE },
+  [SAND]:     { name: 'Sand',      tiles: [4, 4, 4, 4, 4, 4],          drop: SAND },
+  [LOG]:      { name: 'Holz',      tiles: [5, 5, 6, 6, 5, 5],          drop: LOG },
+  [LEAVES]:   { name: 'Laub',      tiles: [7, 7, 7, 7, 7, 7],          drop: LEAVES },
+  [WATER]:    { name: 'Wasser',    tiles: [8, 8, 8, 8, 8, 8],          drop: AIR },
+  [PLANK]:    { name: 'Bretter',   tiles: [9, 9, 9, 9, 9, 9],          drop: PLANK },
+  [BRICK]:    { name: 'Ziegel',    tiles: [10, 10, 10, 10, 10, 10],    drop: BRICK },
+  [GLASS]:    { name: 'Glas',      tiles: [11, 11, 11, 11, 11, 11],    drop: GLASS },
+  [IRON_ORE]: { name: 'Eisenerz',  tiles: [12, 12, 12, 12, 12, 12],    drop: IRON_ORE },
+  [SANDBAG]:  { name: 'Sandsaecke',tiles: [13, 13, 13, 13, 13, 13],    drop: SANDBAG },
+};
+
+/* ---------- Items (id >= 100) ---------- */
+const STICK = 100, IRON = 101, AMMO = 102, PISTOL = 103, RIFLE = 104, SWORD = 105, MEAT = 106;
+
+const ITEMS = {
+  [STICK]:  { name: 'Stock',       kind: 'mat' },
+  [IRON]:   { name: 'Eisenbarren', kind: 'mat' },
+  [AMMO]:   { name: 'Munition',    kind: 'mat' },
+  [PISTOL]: { name: 'Pistole',     kind: 'gun',  dmg: 4, cd: 0.32, spread: 0.012 },
+  [RIFLE]:  { name: 'Sturmgewehr', kind: 'gun',  dmg: 6, cd: 0.11, spread: 0.03 },
+  [SWORD]:  { name: 'Schwert',     kind: 'tool', dmg: 5 },
+  [MEAT]:   { name: 'Fleisch',     kind: 'food', heal: 6 },
+};
+
+function itemName(id) {
+  if (id < 100) return BLOCKS[id] ? BLOCKS[id].name : '?';
+  return ITEMS[id] ? ITEMS[id].name : '?';
+}
+function itemKind(id) {
+  if (id < 100) return BLOCKS[id] ? 'block' : null;
+  return ITEMS[id] ? ITEMS[id].kind : null;
+}
+
+/* ---------- Rezepte ---------- */
+const RECIPES = [
+  { out: PLANK, n: 4, in: [[LOG, 1]] },
+  { out: STICK, n: 4, in: [[PLANK, 2]] },
+  { out: SWORD, n: 1, in: [[PLANK, 2], [STICK, 1]] },
+  { out: GLASS, n: 1, in: [[SAND, 1]] },
+  { out: BRICK, n: 1, in: [[DIRT, 2]] },
+  { out: SANDBAG, n: 2, in: [[SAND, 4]] },
+  { out: IRON,  n: 1, in: [[IRON_ORE, 3]] },
+  { out: AMMO,  n: 8, in: [[IRON, 1]] },
+  { out: PISTOL, n: 1, in: [[IRON, 2], [PLANK, 1], [STICK, 1]] },
+  { out: RIFLE,  n: 1, in: [[IRON, 4], [PLANK, 2], [STICK, 2]] },
+];
+
+/* ---------- Mods ---------- */
+const MOD_DEFS = [
+  { key: 'fly',       name: 'Flugmodus',    desc: 'Leertaste hoch, Shift runter (auch Taste F)' },
+  { key: 'creative',  name: 'Kreativmodus', desc: 'Unendliche Bloecke, kein Schaden' },
+  { key: 'noZombies', name: 'Zombies aus',  desc: 'Keine feindlichen Kreaturen' },
+  { key: 'alwaysDay', name: 'Immer Tag',    desc: 'Tag/Nacht-Zyklus anhalten' },
+];
+let mods = { fly: false, creative: false, noZombies: false, alwaysDay: false };
+
+/* ---------- Hooks (vom UI-Teil gesetzt) ---------- */
+const hooks = {
+  toast() {}, sfx() {}, hitmark() {}, death() {},
+};
+
+/* ---------- Zustand ---------- */
+let state = 'loading';
+let underwater = false;
+let gameT = 0;
+let dayT = 0.3;
+
+/* ---------- Zufall / Noise ---------- */
+function hash2(x, z) {
+  let h = (Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263) + (SEED | 0)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 4294967296;
+}
+function sstep(t) { return t * t * (3 - 2 * t); }
+function valueNoise(x, z) {
+  const xi = Math.floor(x), zi = Math.floor(z);
+  const xf = x - xi, zf = z - zi;
+  const a = hash2(xi, zi), b = hash2(xi + 1, zi), c = hash2(xi, zi + 1), d = hash2(xi + 1, zi + 1);
+  const u = sstep(xf), v = sstep(zf);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, z, oct) {
+  let amp = 1, freq = 1, sum = 0, norm = 0;
+  for (let i = 0; i < oct; i++) {
+    sum += valueNoise(x * freq, z * freq) * amp;
+    norm += amp; amp *= 0.5; freq *= 2;
+  }
+  return sum / norm;
+}
+
+/* ---------- Terrain ---------- */
+const hCache = new Map();
+function height(x, z) {
+  const k = x + ',' + z;
+  const c = hCache.get(k);
+  if (c !== undefined) return c;
+  const n1 = fbm(x * 0.013, z * 0.013, 4);
+  const n2 = fbm(x * 0.06 + 100.5, z * 0.06 + 100.5, 2);
+  const h = Math.floor(10 + n1 * 36 + n2 * 5);
+  if (hCache.size > 200000) hCache.clear();
+  hCache.set(k, h);
+  return h;
+}
+
+/* ---------- Doerfer ---------- */
+const villageCache = new Map();
+function villageHouses(rx, rz) {
+  const k = rx + ',' + rz;
+  if (villageCache.has(k)) return villageCache.get(k);
+  let houses = null;
+  if (hash2(rx * 3 + 11, rz * 3 + 17) < 0.3) {
+    const cxw = rx * REGION + 20 + Math.floor(hash2(rx + 55, rz + 99) * (REGION - 40));
+    const czw = rz * REGION + 20 + Math.floor(hash2(rx + 13, rz + 77) * (REGION - 40));
+    if (height(cxw, czw) > SEA + 1) {
+      houses = [];
+      const n = 3 + Math.floor(hash2(rx + 7, rz + 31) * 4);
+      for (let i = 0; i < n; i++) {
+        const ang = hash2(rx * 97 + i, rz * 57 - i) * Math.PI * 2;
+        const dist = 9 + hash2(rx + i * 13, rz - i * 7) * 20;
+        const hx = Math.round(cxw + Math.cos(ang) * dist);
+        const hz = Math.round(czw + Math.sin(ang) * dist);
+        const g = height(hx, hz);
+        if (g <= SEA + 1) continue;
+        const big = hash2(hx * 3, hz * 3) < 0.5;
+        houses.push({ x: hx, z: hz, hw: big ? 3 : 2, hd: big ? 3 : 2, ground: g });
+      }
+      if (houses.length === 0) houses = null;
+    }
+  }
+  villageCache.set(k, houses);
+  return houses;
+}
+function housesNear(x, z) {
+  const rx = Math.floor(x / REGION), rz = Math.floor(z / REGION);
+  let out = null;
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const hs = villageHouses(rx + dx, rz + dz);
+    if (!hs) continue;
+    for (const h of hs) {
+      if (Math.abs(h.x - x) <= h.hw + 8 && Math.abs(h.z - z) <= h.hd + 8) {
+        if (!out) out = [];
+        out.push(h);
+      }
+    }
+  }
+  return out;
+}
+function inVillageArea(x, z) {
+  const hs = housesNear(x, z);
+  if (!hs) return false;
+  for (const h of hs) {
+    if (Math.abs(h.x - x) <= h.hw + 1 && Math.abs(h.z - z) <= h.hd + 1) return true;
+  }
+  return false;
+}
+
+/* ---------- Chunk-Generierung ---------- */
+function idx3(x, y, z) { return (y * CHUNK + z) * CHUNK + x; }
+
+function setLocal(b, lx, y, lz, id, onlyAir) {
+  if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || y < 0 || y >= HEIGHT) return;
+  const i = idx3(lx, y, lz);
+  if (onlyAir && b[i] !== AIR) return;
+  b[i] = id;
+}
+
+function paintHouse(b, cx, cz, H) {
+  const x0 = H.x - H.hw, x1 = H.x + H.hw, z0 = H.z - H.hd, z1 = H.z + H.hd;
+  if (x1 < cx * CHUNK - 1 || x0 > cx * CHUNK + CHUNK || z1 < cz * CHUNK - 1 || z0 > cz * CHUNK + CHUNK) return;
+  const base = H.ground;
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+    const lx = x - cx * CHUNK, lz = z - cz * CHUNK;
+    const inChunk = lx >= 0 && lx < CHUNK && lz >= 0 && lz < CHUNK;
+    if (!inChunk) continue;
+    const perimeter = (x === x0 || x === x1 || z === z0 || z === z1);
+    const corner = (x === x0 || x === x1) && (z === z0 || z === z1);
+    for (let y = base - 3; y <= base + 8 && y < HEIGHT; y++) {
+      let id;
+      if (y < base) id = DIRT;
+      else if (y === base) id = PLANK;
+      else if (y <= base + 3) {
+        if (perimeter) {
+          if (corner) id = LOG;
+          else if (y === base + 2 && ((x === x0 || x === x1) ? (z % 2 === 0) : (x % 2 === 0))) id = GLASS;
+          else id = PLANK;
+        } else id = AIR;
+      }
+      else if (y === base + 4) id = PLANK;
+      else id = AIR;
+      b[idx3(lx, y, lz)] = id;
+    }
+  }
+  const dzm = z0;
+  if (H.x >= cx * CHUNK && H.x < cx * CHUNK + CHUNK && dzm >= cz * CHUNK && dzm < cz * CHUNK + CHUNK) {
+    const lx = H.x - cx * CHUNK, lz = dzm - cz * CHUNK;
+    if (base + 2 < HEIGHT) {
+      b[idx3(lx, base + 1, lz)] = AIR;
+      b[idx3(lx, base + 2, lz)] = AIR;
+    }
+  }
+}
+
+function genChunk(cx, cz) {
+  const b = new Uint8Array(CHUNK * CHUNK * HEIGHT);
+  for (let lx = 0; lx < CHUNK; lx++) for (let lz = 0; lz < CHUNK; lz++) {
+    const wx = cx * CHUNK + lx, wz = cz * CHUNK + lz;
+    const h = height(wx, wz);
+    const beach = h <= SEA + 1;
+    for (let y = 0; y < HEIGHT; y++) {
+      let id = AIR;
+      if (y <= h) {
+        if (y === h) id = beach ? SAND : GRASS;
+        else if (y > h - 4) id = beach ? SAND : DIRT;
+        else id = (y < 14 && hash2(wx * 7 + y * 131, wz * 13 - y * 17) < 0.06) ? IRON_ORE : STONE;
+      } else if (y <= SEA) id = WATER;
+      b[idx3(lx, y, lz)] = id;
+    }
+  }
+  for (let lx = -3; lx < CHUNK + 3; lx++) for (let lz = -3; lz < CHUNK + 3; lz++) {
+    const wx = cx * CHUNK + lx, wz = cz * CHUNK + lz;
+    const h = height(wx, wz);
+    if (h <= SEA + 1 || h > HEIGHT - 10) continue;
+    if (hash2(wx + 917, wz + 7919) >= 0.02) continue;
+    if (inVillageArea(wx, wz)) continue;
+    const th = 4 + Math.floor(hash2(wx + 333, wz + 777) * 3);
+    for (let dy = th - 2; dy <= th + 1; dy++) {
+      const r = dy >= th ? 1 : 2;
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (dy === th + 1 && Math.abs(dx) + Math.abs(dz) > 1) continue;
+        if (Math.abs(dx) === r && Math.abs(dz) === r && hash2(wx + dx * 5 + dy, wz + dz * 3) < 0.5) continue;
+        setLocal(b, lx + dx, h + 1 + dy, lz + dz, LEAVES, true);
+      }
+    }
+    for (let dy = 1; dy <= th; dy++) setLocal(b, lx, h + dy, lz, LOG, false);
+  }
+  const rcx = Math.floor((cx * CHUNK + 8) / REGION), rcz = Math.floor((cz * CHUNK + 8) / REGION);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const hs = villageHouses(rcx + dx, rcz + dz);
+    if (!hs) continue;
+    for (const H of hs) paintHouse(b, cx, cz, H);
+  }
+  return b;
+}
+
+/* ---------- Welt-Zugriff ---------- */
+const chunks = new Map();
+let edits = {};
+
+function ckey(cx, cz) { return cx + ',' + cz; }
+
+function applyEdits(c) {
+  for (const k in edits) {
+    const p = k.split(',');
+    const x = +p[0], y = +p[1], z = +p[2];
+    if (y < 0 || y >= HEIGHT) continue;
+    if (Math.floor(x / CHUNK) === c.cx && Math.floor(z / CHUNK) === c.cz) {
+      c.blocks[idx3(x - c.cx * CHUNK, y, z - c.cz * CHUNK)] = edits[k];
+    }
+  }
+}
+
+function getChunk(cx, cz) {
+  const k = ckey(cx, cz);
+  let c = chunks.get(k);
+  if (!c) {
+    c = { cx, cz, blocks: genChunk(cx, cz), meshO: null, meshT: null, dirty: true };
+    applyEdits(c);
+    chunks.set(k, c);
+  }
+  return c;
+}
+
+function getBlock(x, y, z) {
+  if (y < 0) return STONE;
+  if (y >= HEIGHT) return AIR;
+  const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+  return getChunk(cx, cz).blocks[idx3(x - cx * CHUNK, y, z - cz * CHUNK)];
+}
+
+function isOpaque(id) { return id !== AIR && id !== WATER && id !== GLASS; }
+function isSolid(id) { return id !== AIR && id !== WATER; }
+
+function markDirty(cx, cz) {
+  const c = chunks.get(ckey(cx, cz));
+  if (c) c.dirty = true;
+}
+
+function setBlock(x, y, z, id) {
+  if (y < 0 || y >= HEIGHT) return false;
+  const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+  const c = getChunk(cx, cz);
+  const lx = x - cx * CHUNK, lz = z - cz * CHUNK;
+  c.blocks[idx3(lx, y, lz)] = id;
+  edits[x + ',' + y + ',' + z] = id;
+  saveEdits();
+  c.dirty = true;
+  if (lx === 0) markDirty(cx - 1, cz);
+  if (lx === CHUNK - 1) markDirty(cx + 1, cz);
+  if (lz === 0) markDirty(cx, cz - 1);
+  if (lz === CHUNK - 1) markDirty(cx, cz + 1);
+  return true;
+}
+
+/* ---------- Raycast ---------- */
+function raycastBlocks(ox, oy, oz, dx, dy, dz, maxDist) {
+  let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
+  const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+  const tdx = dx !== 0 ? Math.abs(1 / dx) : Infinity;
+  const tdy = dy !== 0 ? Math.abs(1 / dy) : Infinity;
+  const tdz = dz !== 0 ? Math.abs(1 / dz) : Infinity;
+  let tmx = dx !== 0 ? (dx > 0 ? (x + 1 - ox) : (ox - x)) * tdx : Infinity;
+  let tmy = dy !== 0 ? (dy > 0 ? (y + 1 - oy) : (oy - y)) * tdy : Infinity;
+  let tmz = dz !== 0 ? (dz > 0 ? (z + 1 - oz) : (oz - z)) * tdz : Infinity;
+  let nx = 0, ny = 0, nz = 0, t = 0;
+  for (let i = 0; i < 512; i++) {
+    const id = getBlock(x, y, z);
+    if (isSolid(id)) return { x, y, z, nx, ny, nz, dist: t, id };
+    if (tmx < tmy && tmx < tmz) { x += stepX; t = tmx; tmx += tdx; nx = -stepX; ny = 0; nz = 0; }
+    else if (tmy < tmz) { y += stepY; t = tmy; tmy += tdy; nx = 0; ny = -stepY; nz = 0; }
+    else { z += stepZ; t = tmz; tmz += tdz; nx = 0; ny = 0; nz = -stepZ; }
+    if (t > maxDist) return null;
+  }
+  return null;
+}
+
+function rayBox(ox, oy, oz, dx, dy, dz, minx, miny, minz, maxx, maxy, maxz) {
+  let t0 = 0, t1 = Infinity;
+  const o = [ox, oy, oz], d = [dx, dy, dz], mn = [minx, miny, minz], mx = [maxx, maxy, maxz];
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(d[a]) < 1e-9) {
+      if (o[a] < mn[a] || o[a] > mx[a]) return Infinity;
+    } else {
+      let ta = (mn[a] - o[a]) / d[a], tb = (mx[a] - o[a]) / d[a];
+      if (ta > tb) { const tmp = ta; ta = tb; tb = tmp; }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return Infinity;
+    }
+  }
+  return t0;
+}
+
+/* ---------- Physik (Entities) ---------- */
+function entBox(e) {
+  return { x0: e.x - e.w, x1: e.x + e.w, y0: e.y, y1: e.y + e.h, z0: e.z - e.w, z1: e.z + e.w };
+}
+
+function moveAxis(e, axis, amt) {
+  if (amt === 0) return;
+  if (axis === 0) e.x += amt; else if (axis === 1) e.y += amt; else e.z += amt;
+  const b = entBox(e);
+  const x0 = Math.floor(b.x0), x1 = Math.floor(b.x1);
+  const y0 = Math.floor(b.y0), y1 = Math.floor(b.y1);
+  const z0 = Math.floor(b.z0), z1 = Math.floor(b.z1);
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
+    if (!isSolid(getBlock(x, y, z))) continue;
+    const bb = entBox(e);
+    if (bb.x1 <= x || bb.x0 >= x + 1 || bb.y1 <= y || bb.y0 >= y + 1 || bb.z1 <= z || bb.z0 >= z + 1) continue;
+    if (axis === 0) {
+      e.x = amt > 0 ? x - e.w - 0.001 : x + 1 + e.w + 0.001;
+      e.vx = 0; e.hitWall = true;
+    } else if (axis === 1) {
+      if (amt > 0) { e.y = y - e.h - 0.001; e.vy = 0; }
+      else { e.y = y + 1; e.vy = 0; e.onGround = true; }
+    } else {
+      e.z = amt > 0 ? z - e.w - 0.001 : z + 1 + e.w + 0.001;
+      e.vz = 0; e.hitWall = true;
+    }
+    return;
+  }
+}
+
+function collideEntity(e, dt) {
+  const dx = e.vx * dt, dy = e.vy * dt, dz = e.vz * dt;
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) / 0.45));
+  e.onGround = false; e.hitWall = false;
+  for (let s = 0; s < steps; s++) {
+    moveAxis(e, 0, dx / steps);
+    moveAxis(e, 1, dy / steps);
+    moveAxis(e, 2, dz / steps);
+  }
+}
+
+/* ---------- Spieler ---------- */
+const player = {
+  x: 8.5, y: 40, z: 8.5, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
+  w: 0.3, h: 1.8, eye: 1.62, onGround: false, hitWall: false,
+  hp: 20, maxHp: 20, dead: false, lastDmg: -99, inWater: false,
+};
+let spawnPoint = { x: 8.5, y: 40, z: 8.5 };
+
+function damagePlayer(d, src) {
+  if (player.dead || mods.creative) return;
+  if (state !== 'playing') return;
+  player.hp -= d;
+  player.lastDmg = gameT;
+  hooks.sfx('hurt');
+  if (player.hp <= 0) {
+    player.hp = 0;
+    player.dead = true;
+    hooks.death();
+  }
+}
+
+function findSpawn() {
+  for (let r = 0; r < 80; r++) {
+    for (let a = 0; a < 8; a++) {
+      const x = 8 + Math.round(Math.sin(r * 2.4 + a * 1.3) * r * 2);
+      const z = 8 + Math.round(Math.cos(r * 1.7 + a * 1.9) * r * 2);
+      const h = height(x, z);
+      if (h > SEA + 1 && h < HEIGHT - 8 && !inVillageArea(x, z)) return { x: x + 0.5, y: h + 2, z: z + 0.5 };
+    }
+  }
+  return { x: 8.5, y: height(8, 8) + 3, z: 8.5 };
+}
+
+/* ---------- Inventar & Crafting ---------- */
+let inv = {};
+let hotbar = [SWORD, DIRT, STONE, PLANK, LOG, GLASS, SAND, BRICK, 0];
+let sel = 0;
+
+function countOf(id) { return inv[id] || 0; }
+function addItem(id, n) {
+  inv[id] = (inv[id] || 0) + n;
+  if (inv[id] <= 0) delete inv[id];
+}
+function takeItem(id, n) {
+  if (mods.creative && id < 100) return true;
+  if ((inv[id] || 0) < n) return false;
+  addItem(id, -n);
+  return true;
+}
+function canCraft(r) {
+  if (mods.creative) return true;
+  return r.in.every(pair => (inv[pair[0]] || 0) >= pair[1]);
+}
+function tryCraft(r) {
+  if (!canCraft(r)) return false;
+  if (!mods.creative) for (const pair of r.in) addItem(pair[0], -pair[1]);
+  addItem(r.out, r.n);
+  return true;
+}
+
+/* ---------- Mobs ---------- */
+const MOB_TYPES = {
+  pig:    { w: 0.45, h: 0.9, hp: 8,  speed: 1.7, hostile: false, drops: [[MEAT, 1, 2]] },
+  zombie: { w: 0.35, h: 1.8, hp: 12, speed: 2.4, hostile: true, dmg: 3, drops: [[AMMO, 0, 2]] },
+};
+const MOB_PARTS = {
+  pig: [
+    { s: [0.9, 0.55, 0.62], o: [0, 0.5, 0], c: [0.94, 0.62, 0.66] },
+    { s: [0.42, 0.42, 0.42], o: [0, 0.66, 0.55], c: [0.96, 0.66, 0.7] },
+    { s: [0.16, 0.14, 0.08], o: [0, 0.6, 0.79], c: [0.85, 0.45, 0.5] },
+    { s: [0.16, 0.35, 0.16], o: [0.28, 0.17, 0.22], c: [0.8, 0.52, 0.56] },
+    { s: [0.16, 0.35, 0.16], o: [-0.28, 0.17, 0.22], c: [0.8, 0.52, 0.56] },
+    { s: [0.16, 0.35, 0.16], o: [0.28, 0.17, -0.22], c: [0.8, 0.52, 0.56] },
+    { s: [0.16, 0.35, 0.16], o: [-0.28, 0.17, -0.22], c: [0.8, 0.52, 0.56] },
+  ],
+  zombie: [
+    { s: [0.5, 0.5, 0.5], o: [0, 1.55, 0], c: [0.35, 0.62, 0.3] },
+    { s: [0.55, 0.75, 0.3], o: [0, 0.93, 0], c: [0.2, 0.35, 0.6] },
+    { s: [0.18, 0.18, 0.62], o: [0.37, 1.22, 0.3], c: [0.35, 0.62, 0.3] },
+    { s: [0.18, 0.18, 0.62], o: [-0.37, 1.22, 0.3], c: [0.35, 0.62, 0.3] },
+    { s: [0.22, 0.6, 0.22], o: [0.14, 0.3, 0], c: [0.16, 0.22, 0.45] },
+    { s: [0.22, 0.6, 0.22], o: [-0.14, 0.3, 0], c: [0.16, 0.22, 0.45] },
+  ],
+};
+
+let mobs = [];
+
+function spawnMob(type, x, y, z) {
+  const t = MOB_TYPES[type];
+  mobs.push({
+    type, t, x, y, z, vx: 0, vy: 0, vz: 0, w: t.w, h: t.h,
+    yaw: Math.random() * Math.PI * 2, hp: t.hp,
+    wanderT: 0, wDir: -1, atkCd: 0, hurtT: 0, soundT: 3 + Math.random() * 5,
+    onGround: false, hitWall: false, inWater: false,
+  });
+}
+
+function hurtMob(e, dmg, kx, kz) {
+  e.hp -= dmg;
+  e.hurtT = 0.18;
+  e.vx += kx * 6; e.vz += kz * 6;
+  e.vy = Math.max(e.vy, 4);
+  if (e.hp <= 0) {
+    for (const dr of e.t.drops) {
+      const n = dr[1] + Math.floor(Math.random() * (dr[2] - dr[1] + 1));
+      if (n > 0) { addItem(dr[0], n); hooks.toast('+ ' + n + 'x ' + itemName(dr[0])); }
+    }
+    hooks.sfx('mobdie');
+    return true;
+  }
+  hooks.sfx('mobhit');
+  return false;
+}
+
+function daylight() {
+  if (mods.alwaysDay) return 1;
+  const s = Math.sin(dayT * Math.PI * 2);
+  return Math.max(0.22, Math.min(1, 0.55 + s * 0.65));
+}
+function isNight() { return !mods.alwaysDay && Math.sin(dayT * Math.PI * 2) < -0.15; }
+
+function updateMob(e, dt) {
+  e.hurtT = Math.max(0, e.hurtT - dt);
+  e.atkCd = Math.max(0, e.atkCd - dt);
+  e.soundT -= dt;
+  e.inWater = getBlock(Math.floor(e.x), Math.floor(e.y + 0.3), Math.floor(e.z)) === WATER;
+
+  const pdx = player.x - e.x, pdy = player.y - e.y, pdz = player.z - e.z;
+  const pdist = Math.sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+  let mvx = 0, mvz = 0;
+  const chase = e.t.hostile && !player.dead && pdist < 24;
+  if (chase) {
+    const l = Math.hypot(pdx, pdz) || 1;
+    mvx = pdx / l; mvz = pdz / l;
+    e.yaw = Math.atan2(mvx, mvz);
+    if (e.soundT <= 0 && pdist < 14) { e.soundT = 3 + Math.random() * 4; hooks.sfx('zombie'); }
+  } else {
+    e.wanderT -= dt;
+    if (e.wanderT <= 0) {
+      e.wanderT = 2 + Math.random() * 4;
+      e.wDir = Math.random() < 0.6 ? Math.random() * Math.PI * 2 : -1;
+    }
+    if (e.wDir >= 0) { mvx = Math.sin(e.wDir); mvz = Math.cos(e.wDir); e.yaw = e.wDir; }
+  }
+  const sp = e.t.speed * (chase ? 1 : 0.55) * (e.inWater ? 0.5 : 1);
+  e.vx += (mvx * sp - e.vx) * Math.min(1, dt * 8);
+  e.vz += (mvz * sp - e.vz) * Math.min(1, dt * 8);
+  if (e.inWater) {
+    e.vy -= 8 * dt;
+    e.vy = Math.max(e.vy, -2);
+    if (Math.random() < dt * 3) e.vy = 3;
+  } else {
+    e.vy -= GRAVITY * dt;
+    e.vy = Math.max(e.vy, -40);
+  }
+  collideEntity(e, dt);
+  if (e.hitWall && e.onGround && (mvx !== 0 || mvz !== 0)) e.vy = 8;
+  if (e.y < -20) e.hp = 0;
+  if (chase && pdist < 1.7 && e.atkCd <= 0) {
+    e.atkCd = 1.2;
+    damagePlayer(e.t.dmg, 'zombie');
+  }
+  return e.hp > 0;
+}
+
+let mobSpawnT = 2;
+function updateSpawns(dt) {
+  mobSpawnT -= dt;
+  if (mobSpawnT > 0 || mobs.length >= 16) return;
+  mobSpawnT = 1.5;
+  for (let a = 0; a < 4; a++) {
+    const ang = Math.random() * Math.PI * 2, dist = 18 + Math.random() * 22;
+    const x = Math.floor(player.x + Math.cos(ang) * dist);
+    const z = Math.floor(player.z + Math.sin(ang) * dist);
+    const h = height(x, z);
+    if (h <= SEA || h >= HEIGHT - 4) continue;
+    if (getBlock(x, h + 1, z) !== AIR || getBlock(x, h + 2, z) !== AIR) continue;
+    const wantZombie = isNight() ? Math.random() < 0.75 : Math.random() < 0.25;
+    if (wantZombie && mods.noZombies) continue;
+    spawnMob(wantZombie ? 'zombie' : 'pig', x + 0.5, h + 1.05, z + 0.5);
+    return;
+  }
+}
+function updateDespawn() {
+  for (let i = mobs.length - 1; i >= 0; i--) {
+    const e = mobs[i];
+    if (Math.hypot(e.x - player.x, e.z - player.z) > 70) mobs.splice(i, 1);
+  }
+}
+
+/* ---------- Kampf & Aktionen ---------- */
+let tracers = [];
+let gunCd = 0, meleeCd = 0;
+
+function playerDir() {
+  const cp = Math.cos(player.pitch);
+  return [-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp];
+}
+function eyePos() { return [player.x, player.y + player.eye, player.z]; }
+
+function raycastMobs(o, d, maxDist) {
+  let best = null;
+  for (const e of mobs) {
+    const t = rayBox(o[0], o[1], o[2], d[0], d[1], d[2],
+      e.x - e.w - 0.1, e.y - 0.05, e.z - e.w - 0.1,
+      e.x + e.w + 0.1, e.y + e.h + 0.1, e.z + e.w + 0.1);
+    if (t < maxDist && (!best || t < best.t)) best = { e, t };
+  }
+  return best;
+}
+
+function shootGun(item) {
+  if (gunCd > 0) return;
+  if (!takeItem(AMMO, 1)) {
+    hooks.toast('Keine Munition! (Crafting: 1 Eisenbarren = 8 Schuss)');
+    hooks.sfx('empty');
+    gunCd = 0.3;
+    return;
+  }
+  gunCd = ITEMS[item].cd;
+  const o = eyePos(), d0 = playerDir();
+  const spread = ITEMS[item].spread;
+  const d = [
+    d0[0] + (Math.random() - 0.5) * spread * 2,
+    d0[1] + (Math.random() - 0.5) * spread * 2,
+    d0[2] + (Math.random() - 0.5) * spread * 2,
+  ];
+  const bl = raycastBlocks(o[0], o[1], o[2], d[0], d[1], d[2], 80);
+  const maxD = bl ? bl.dist : 80;
+  const mb = raycastMobs(o, d, maxD);
+  let end;
+  if (mb) {
+    const e = mb.e;
+    const l = Math.hypot(d[0], d[2]) || 1;
+    if (hurtMob(e, ITEMS[item].dmg, d[0] / l, d[2] / l)) mobs.splice(mobs.indexOf(e), 1);
+    end = [o[0] + d[0] * mb.t, o[1] + d[1] * mb.t, o[2] + d[2] * mb.t];
+    hooks.hitmark();
+  } else if (bl) {
+    end = [o[0] + d[0] * bl.dist, o[1] + d[1] * bl.dist, o[2] + d[2] * bl.dist];
+  } else {
+    end = [o[0] + d[0] * 80, o[1] + d[1] * 80, o[2] + d[2] * 80];
+  }
+  tracers.push({ a: o.slice(), b: end, ttl: 0.07 });
+  hooks.sfx(item === RIFLE ? 'rifle' : 'pistol');
+}
+
+function meleeAttack(dmg, range) {
+  if (meleeCd > 0) return false;
+  meleeCd = 0.35;
+  const o = eyePos(), d = playerDir();
+  const mb = raycastMobs(o, d, range);
+  if (mb) {
+    const e = mb.e;
+    const l = Math.hypot(d[0], d[2]) || 1;
+    if (hurtMob(e, dmg, d[0] / l, d[2] / l)) mobs.splice(mobs.indexOf(e), 1);
+    hooks.hitmark();
+    return true;
+  }
+  return false;
+}
+
+function tryBreak() {
+  const o = eyePos(), d = playerDir();
+  const hit = raycastBlocks(o[0], o[1], o[2], d[0], d[1], d[2], REACH);
+  if (!hit || hit.y <= 0) return;
+  const id = hit.id;
+  setBlock(hit.x, hit.y, hit.z, AIR);
+  if (!mods.creative && BLOCKS[id] && BLOCKS[id].drop) addItem(BLOCKS[id].drop, 1);
+  hooks.sfx('break');
+}
+
+function tryPlace() {
+  const item = hotbar[sel];
+  if (!item) return;
+  if (itemKind(item) === 'food') { eat(); return; }
+  if (itemKind(item) !== 'block') return;
+  const o = eyePos(), d = playerDir();
+  const hit = raycastBlocks(o[0], o[1], o[2], d[0], d[1], d[2], REACH);
+  if (!hit) return;
+  const tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
+  const cur = getBlock(tx, ty, tz);
+  if (cur !== AIR && cur !== WATER) return;
+  if (tx + 1 > player.x - player.w && tx < player.x + player.w &&
+      ty + 1 > player.y && ty < player.y + player.h &&
+      tz + 1 > player.z - player.w && tz < player.z + player.w) return;
+  if (!takeItem(item, 1)) { hooks.toast('Nicht mehr da: ' + itemName(item)); return; }
+  setBlock(tx, ty, tz, item);
+  hooks.sfx('place');
+}
+
+function eat() {
+  const item = hotbar[sel];
+  if (itemKind(item) !== 'food') return;
+  if (player.hp >= player.maxHp) { hooks.toast('Gesundheit bereits voll'); return; }
+  if (!takeItem(item, 1)) return;
+  player.hp = Math.min(player.maxHp, player.hp + ITEMS[item].heal);
+  hooks.sfx('eat');
+}
+
+function primaryAction() {
+  const item = hotbar[sel];
+  if (item && itemKind(item) === 'gun') { shootGun(item); return; }
+  if (item && itemKind(item) === 'tool') { meleeAttack(ITEMS[item].dmg, 3.2); tryBreak(); return; }
+  meleeAttack(2, 2.2);
+  tryBreak();
+}
+
+/* ---------- Tag/Nacht ---------- */
+function updateDayNight(dt) {
+  if (!mods.alwaysDay) dayT = (dayT + dt / DAY_LEN) % 1;
+}
+
+/* ---------- Speichern / Laden ---------- */
+const SAVE_KEY = 'voxelcraft_save_v1';
+function saveEdits() {
+  try { localStorage.setItem(SAVE_KEY + '_edits', JSON.stringify(edits)); } catch (err) {}
+}
+function saveAll() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      inv, hotbar, sel, mods, hp: player.hp,
+      px: player.x, py: player.y, pz: player.z, yaw: player.yaw, pitch: player.pitch,
+    }));
+  } catch (err) {}
+}
+function loadAll() {
+  try {
+    const e = JSON.parse(localStorage.getItem(SAVE_KEY + '_edits') || 'null');
+    if (e && typeof e === 'object') edits = e;
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (s && typeof s === 'object') {
+      if (s.inv && typeof s.inv === 'object') inv = s.inv;
+      if (Array.isArray(s.hotbar) && s.hotbar.length === 9) hotbar = s.hotbar;
+      if (typeof s.sel === 'number') sel = Math.max(0, Math.min(8, s.sel | 0));
+      if (s.mods && typeof s.mods === 'object') {
+        for (const d of MOD_DEFS) if (typeof s.mods[d.key] === 'boolean') mods[d.key] = s.mods[d.key];
+      }
+      if (typeof s.hp === 'number' && s.hp > 0) player.hp = Math.min(player.maxHp, s.hp);
+      if (typeof s.px === 'number') {
+        player.x = s.px; player.y = s.py; player.z = s.pz;
+        player.yaw = s.yaw || 0; player.pitch = s.pitch || 0;
+      }
+    }
+  } catch (err) { edits = {}; }
+}
+function clearSave() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY + '_edits');
+  } catch (err) {}
+}
+
+/* ============ VOXELCRAFT ============
+   Teil 2: Browser (WebGL, Texturen, UI, Loop)
+   ==================================== */
+
+const FACES = [
+  { dir: [-1, 0, 0], corners: [{ p: [0, 1, 0], uv: [0, 1] }, { p: [0, 0, 0], uv: [0, 0] }, { p: [0, 1, 1], uv: [1, 1] }, { p: [0, 0, 1], uv: [1, 0] }] },
+  { dir: [1, 0, 0],  corners: [{ p: [1, 1, 1], uv: [0, 1] }, { p: [1, 0, 1], uv: [0, 0] }, { p: [1, 1, 0], uv: [1, 1] }, { p: [1, 0, 0], uv: [1, 0] }] },
+  { dir: [0, -1, 0], corners: [{ p: [1, 0, 1], uv: [1, 0] }, { p: [0, 0, 1], uv: [0, 0] }, { p: [1, 0, 0], uv: [1, 1] }, { p: [0, 0, 0], uv: [0, 1] }] },
+  { dir: [0, 1, 0],  corners: [{ p: [0, 1, 1], uv: [1, 1] }, { p: [1, 1, 1], uv: [0, 1] }, { p: [0, 1, 0], uv: [1, 0] }, { p: [1, 1, 0], uv: [0, 0] }] },
+  { dir: [0, 0, -1], corners: [{ p: [1, 0, 0], uv: [0, 0] }, { p: [0, 0, 0], uv: [1, 0] }, { p: [1, 1, 0], uv: [0, 1] }, { p: [0, 1, 0], uv: [1, 1] }] },
+  { dir: [0, 0, 1],  corners: [{ p: [0, 0, 1], uv: [0, 0] }, { p: [1, 0, 1], uv: [1, 0] }, { p: [0, 1, 1], uv: [0, 1] }, { p: [1, 1, 1], uv: [1, 1] }] },
+];
+const FACE_LIGHT = [0.8, 0.8, 0.5, 1.0, 0.68, 0.68];
+const TILE = 16, COLS = 8, ROWS = 2;
+
+let canvas, gl;
+let ATLAS = null;
+let progV, progL, progM, locV, locL, locM;
+let cubeVAO, cubeCount, hlVAO, tracerVAO, tracerBuf;
+let overlay, clickMsg, loadingEl, invPanel, modsPanel, deathScreen;
+let hotbarEl, healthEl, ammoEl, infoEl, toastEl, waterEl, crossEl;
+let mouseBtn = -1, actT = 0, toastT = 0, hitT = 0, saveT = 6;
+let last = 0, fps = 0, fpsC = 0, fpsT = 0, infoT = 0;
+const keys = {};
+
+/* ---------- Texturatlas (prozedural gezeichnet) ---------- */
+function makeAtlas() {
+  const cv = document.createElement('canvas');
+  cv.width = COLS * TILE; cv.height = ROWS * TILE;
+  const g = cv.getContext('2d');
+  const img = g.createImageData(COLS * TILE, ROWS * TILE);
+  const put = (tile, x, y, r, gr, b, a) => {
+    const tx = (tile % COLS) * TILE + x, ty = Math.floor(tile / COLS) * TILE + y;
+    const i = (ty * COLS * TILE + tx) * 4;
+    img.data[i] = Math.max(0, Math.min(255, r));
+    img.data[i + 1] = Math.max(0, Math.min(255, gr));
+    img.data[i + 2] = Math.max(0, Math.min(255, b));
+    img.data[i + 3] = a === undefined ? 255 : a;
+  };
+  const rnd = (t, x, y) => hash2(t * 61 + x * 7 + 1, y * 13 + t * 3 + 2);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    let n;
+    n = rnd(0, x, y) * 24 - 12;
+    put(0, x, y, 98 + n, 160 + n, 60 + n * 0.6);
+    const gh = 3 + Math.floor(rnd(1, x, 0) * 2);
+    if (y < gh) { n = rnd(1, x, y) * 24 - 12; put(1, x, y, 98 + n, 160 + n, 60 + n * 0.6); }
+    else { n = rnd(1, x, y) * 20 - 10; put(1, x, y, 134 + n, 96 + n, 67 + n); }
+    n = rnd(2, x, y) * 22 - 11;
+    put(2, x, y, 134 + n, 96 + n, 67 + n);
+    n = rnd(3, x, y) * 18 - 9;
+    const sp = rnd(3, x, y * 3) < 0.08 ? -22 : 0;
+    put(3, x, y, 127 + n + sp, 127 + n + sp, 130 + n + sp);
+    n = rnd(4, x, y) * 14 - 7;
+    put(4, x, y, 219 + n, 205 + n, 158 + n);
+    n = rnd(5, x, y) * 12 - 6;
+    const st = (x % 4 === 0 || x % 4 === 3) ? -18 : 0;
+    put(5, x, y, 104 + n + st, 82 + n + st, 50 + n * 0.5 + st);
+    const dx = x - 7.5, dy = y - 7.5, rr = Math.sqrt(dx * dx + dy * dy);
+    n = rnd(6, x, y) * 10 - 5;
+    const ring = (Math.floor(rr) % 2 === 0) ? 12 : -8;
+    put(6, x, y, 160 + n + ring, 130 + n + ring, 84 + n * 0.5 + ring);
+    n = rnd(7, x, y) * 30 - 15;
+    const dk = rnd(7, x * 2, y) < 0.15 ? -30 : 0;
+    put(7, x, y, 52 + n * 0.4 + dk, 118 + n + dk, 42 + n * 0.4 + dk);
+    n = rnd(8, x, y) * 10 - 5;
+    put(8, x, y, 46 + n, 104 + n, 190 + n, 185);
+    n = rnd(9, x, y) * 10 - 5;
+    const pl = (y % 4 === 3) ? -26 : 0;
+    const px2 = (((y < 8 ? x : x + 4) % 8) === 0 && y % 4 !== 3) ? -14 : 0;
+    put(9, x, y, 172 + n + pl + px2, 136 + n + pl + px2, 88 + n * 0.5 + pl + px2);
+    const row = Math.floor(y / 4), off = (row % 2) * 4;
+    const mortar = (y % 4 === 0) || (((x + off) % 8) === 0);
+    n = rnd(10, x, y) * 10 - 5;
+    if (mortar) put(10, x, y, 178, 172, 168);
+    else put(10, x, y, 150 + n, 74 + n * 0.5, 60 + n * 0.5);
+    const border = (x === 0 || x === 15 || y === 0 || y === 15);
+    const shine = (x + y === 10 || x + y === 11);
+    if (border) put(11, x, y, 220, 235, 240, 200);
+    else if (shine) put(11, x, y, 255, 255, 255, 90);
+    else put(11, x, y, 180, 220, 230, 45);
+    n = rnd(3, x, y) * 18 - 9;
+    put(12, x, y, 127 + n, 127 + n, 130 + n);
+    if (rnd(12, x, y) < 0.22) {
+      const gold = rnd(12, x + 3, y + 7) < 0.5;
+      put(12, x, y, gold ? 216 : 186, gold ? 176 : 142, gold ? 130 : 106);
+    }
+    n = rnd(13, x, y) * 12 - 6;
+    put(13, x, y, 118 + n, 116 + n, 74 + n);
+    if (y === 5 || y === 10) put(13, x, y, 90, 88, 56);
+    if (y === 0 || y === 15 || x === 0 || x === 15) put(13, x, y, 100, 98, 62);
+  }
+  g.putImageData(img, 0, 0);
+  return cv;
+}
+
+/* ---------- Item-Icons (32x32 Canvas-Zeichnungen) ---------- */
+function drawItemIcon(g, id) {
+  g.clearRect(0, 0, 32, 32);
+  switch (id) {
+    case STICK:
+      g.strokeStyle = '#8a6b3f'; g.lineWidth = 4;
+      g.beginPath(); g.moveTo(8, 26); g.lineTo(24, 7); g.stroke();
+      break;
+    case IRON:
+      g.fillStyle = '#c8c8ce';
+      g.beginPath(); g.moveTo(6, 22); g.lineTo(10, 14); g.lineTo(24, 14); g.lineTo(28, 22); g.closePath(); g.fill();
+      g.fillStyle = '#eceff2'; g.fillRect(10, 14, 14, 3);
+      break;
+    case AMMO:
+      g.fillStyle = '#d9b23a';
+      for (let i = 0; i < 3; i++) {
+        g.fillRect(7 + i * 7, 14, 5, 12);
+        g.beginPath(); g.arc(9.5 + i * 7, 14, 2.5, Math.PI, 0); g.fill();
+      }
+      break;
+    case PISTOL:
+      g.fillStyle = '#3a3f46'; g.fillRect(5, 12, 20, 6); g.fillRect(8, 18, 6, 9);
+      g.fillStyle = '#22262b'; g.fillRect(23, 13, 4, 4);
+      break;
+    case RIFLE:
+      g.fillStyle = '#3a3f46'; g.fillRect(3, 14, 26, 4); g.fillRect(9, 18, 5, 8); g.fillRect(2, 12, 6, 3);
+      g.fillStyle = '#5a4632'; g.fillRect(22, 18, 7, 3);
+      break;
+    case SWORD:
+      g.fillStyle = '#c9ced6';
+      g.beginPath(); g.moveTo(9, 23); g.lineTo(22, 6); g.lineTo(26, 10); g.lineTo(13, 27); g.closePath(); g.fill();
+      g.fillStyle = '#7a5a34'; g.fillRect(6, 22, 7, 7);
+      break;
+    case MEAT:
+      g.fillStyle = '#d96a5f';
+      g.beginPath(); g.ellipse(15, 17, 10, 7, 0.6, 0, 7); g.fill();
+      g.fillStyle = '#f2c9b8';
+      g.beginPath(); g.arc(24, 10, 4, 0, 7); g.fill();
+      break;
+  }
+}
+
+function drawSlotIcon(g, id) {
+  g.clearRect(0, 0, 32, 32);
+  if (!id) return;
+  if (id < 100 && BLOCKS[id]) {
+    const tile = BLOCKS[id].tiles[0];
+    const sx = (tile % COLS) * TILE, sy = Math.floor(tile / COLS) * TILE;
+    g.imageSmoothingEnabled = false;
+    g.drawImage(ATLAS, sx, sy, TILE, TILE, 0, 0, 32, 32);
+  } else {
+    drawItemIcon(g, id);
+  }
+}
+
+/* ---------- Matrix-Helfer (Column-Major) ---------- */
+function mIdent() { return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]; }
+function mMul(a, b) {
+  const o = new Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+  }
+  return o;
+}
+function mPersp(fov, asp, n, f) {
+  const t = 1 / Math.tan(fov / 2), nf = 1 / (n - f);
+  return [t / asp,0,0,0, 0,t,0,0, 0,0,(f + n) * nf,-1, 0,0,2 * f * n * nf,0];
+}
+function mTrans(x, y, z) { return [1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1]; }
+function mScale(x, y, z) { return [x,0,0,0, 0,y,0,0, 0,0,z,0, 0,0,0,1]; }
+function mRotX(a) { const c = Math.cos(a), s = Math.sin(a); return [1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]; }
+function mRotY(a) { const c = Math.cos(a), s = Math.sin(a); return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]; }
+
+function viewMatrix() {
+  const o = eyePos();
+  return mMul(mMul(mRotX(-player.pitch), mRotY(-player.yaw)), mTrans(-o[0], -o[1], -o[2]));
+}
+
+/* ---------- WebGL-Init ---------- */
+function makeProgram(vsSrc, fsSrc, attribs) {
+  const compile = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
+    return s;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
+  attribs.forEach((a, i) => gl.bindAttribLocation(p, i, a));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(p));
+  return p;
+}
+
+const VS_VOX = [
+'attribute vec3 aPos;','attribute vec2 aUV;','attribute float aLight;',
+'uniform mat4 uProj;','uniform mat4 uView;','uniform vec3 uOffset;','uniform vec3 uCam;',
+'uniform float uFogNear;','uniform float uFogFar;',
+'varying vec2 vUV;','varying float vLight;','varying float vFog;',
+'void main(){',
+'  vec3 w = aPos + uOffset;',
+'  gl_Position = uProj * uView * vec4(w, 1.0);',
+'  vUV = aUV; vLight = aLight;',
+'  float d = distance(w, uCam);',
+'  vFog = clamp((d - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);',
+'}'].join('\n');
+const FS_VOX = [
+'precision mediump float;',
+'varying vec2 vUV;','varying float vLight;','varying float vFog;',
+'uniform sampler2D uTex;','uniform vec3 uFogColor;','uniform float uDay;',
+'void main(){',
+'  vec4 c = texture2D(uTex, vUV);',
+'  if(c.a < 0.1) discard;',
+'  vec3 col = c.rgb * (vLight * uDay);',
+'  gl_FragColor = vec4(mix(col, uFogColor, vFog), c.a);',
+'}'].join('\n');
+const VS_LINE = [
+'attribute vec3 aPos;',
+'uniform mat4 uProj;','uniform mat4 uView;','uniform vec3 uOffset;',
+'void main(){ gl_Position = uProj * uView * vec4(aPos + uOffset, 1.0); }'].join('\n');
+const FS_LINE = [
+'precision mediump float;','uniform vec4 uColor;',
+'void main(){ gl_FragColor = uColor; }'].join('\n');
+const VS_MOB = [
+'attribute vec3 aPos;','attribute float aLight;',
+'uniform mat4 uProj;','uniform mat4 uView;','uniform mat4 uMat;',
+'varying float vLight;',
+'void main(){ gl_Position = uProj * uView * uMat * vec4(aPos, 1.0); vLight = aLight; }'].join('\n');
+const FS_MOB = [
+'precision mediump float;','varying float vLight;',
+'uniform vec3 uColor;','uniform float uDay;',
+'void main(){ gl_FragColor = vec4(uColor * (vLight * uDay), 1.0); }'].join('\n');
+
+function setAttrBuf(data, loc, size, bufs) {
+  const b = gl.createBuffer(); bufs.push(b);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+}
+
+function makeVAO(B) {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const bufs = [];
+  setAttrBuf(new Float32Array(B.p), 0, 3, bufs);
+  if (B.u) setAttrBuf(new Float32Array(B.u), 1, 2, bufs);
+  if (B.l) setAttrBuf(new Float32Array(B.l), B.u ? 2 : 1, 1, bufs);
+  let count = B.p.length / 3;
+  if (B.i) {
+    const eb = gl.createBuffer(); bufs.push(eb);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(B.i), gl.STATIC_DRAW);
+    count = B.i.length;
+  }
+  gl.bindVertexArray(null);
+  return { vao, bufs, count };
+}
+
+function freeChunkMesh(c) {
+  for (const m of [c.meshO, c.meshT]) {
+    if (m) {
+      gl.deleteVertexArray(m.vao);
+      for (const b of m.bufs) gl.deleteBuffer(b);
+    }
+  }
+  c.meshO = null; c.meshT = null;
+}
+
+function buildMesh(c) {
+  const O = { p: [], u: [], l: [], i: [] }, T = { p: [], u: [], l: [], i: [] };
+  const blocks = c.blocks;
+  const bx = c.cx * CHUNK, bz = c.cz * CHUNK;
+  for (let y = 0; y < HEIGHT; y++) for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+    const id = blocks[idx3(lx, y, lz)];
+    if (id === AIR) continue;
+    const trans = (id === WATER || id === GLASS);
+    const B = trans ? T : O;
+    const tiles = BLOCKS[id].tiles;
+    const wx = bx + lx, wz = bz + lz;
+    for (let f = 0; f < 6; f++) {
+      const face = FACES[f];
+      const nb = getBlock(wx + face.dir[0], y + face.dir[1], wz + face.dir[2]);
+      const draw = trans ? (nb !== id && !isOpaque(nb)) : !isOpaque(nb);
+      if (!draw) continue;
+      const tile = tiles[f];
+      const tu = tile % COLS, tv = Math.floor(tile / COLS);
+      const base = B.p.length / 3;
+      for (const cn of face.corners) {
+        let py = cn.p[1];
+        if (id === WATER && f === 3 && cn.p[1] === 1) py = 0.86;
+        B.p.push(lx + cn.p[0], y + py, lz + cn.p[2]);
+        const eps = 0.02;
+        const u = (tu + eps + cn.uv[0] * (1 - 2 * eps)) / COLS;
+        const vTop = 1 - (tv + eps) / ROWS, vBot = 1 - (tv + 1 - eps) / ROWS;
+        B.u.push(u, vBot + cn.uv[1] * (vTop - vBot));
+        B.l.push(FACE_LIGHT[f]);
+      }
+      B.i.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+    }
+  }
+  return { O, T };
+}
+
+function buildAndUpload(c) {
+  freeChunkMesh(c);
+  const m = buildMesh(c);
+  if (m.O.i.length) c.meshO = makeVAO(m.O);
+  if (m.T.i.length) c.meshT = makeVAO(m.T);
+  c.dirty = false;
+}
+
+function initGL() {
+  gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
+  if (!gl) throw new Error('WebGL2 wird von diesem Browser nicht unterstuetzt');
+  progV = makeProgram(VS_VOX, FS_VOX, ['aPos', 'aUV', 'aLight']);
+  progL = makeProgram(VS_LINE, FS_LINE, ['aPos']);
+  progM = makeProgram(VS_MOB, FS_MOB, ['aPos', 'aLight']);
+  const uni = (p, names) => { const o = {}; for (const n of names) o[n] = gl.getUniformLocation(p, n); return o; };
+  locV = uni(progV, ['uProj', 'uView', 'uOffset', 'uCam', 'uFogNear', 'uFogFar', 'uFogColor', 'uDay', 'uTex']);
+  locL = uni(progL, ['uProj', 'uView', 'uOffset', 'uColor']);
+  locM = uni(progM, ['uProj', 'uView', 'uMat', 'uColor', 'uDay']);
+
+  ATLAS = makeAtlas();
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ATLAS);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.CULL_FACE);
+  gl.cullFace(gl.BACK);
+
+  const HLC = [[0,0,0],[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,0,1],[0,1,1],[1,1,1]];
+  const HLE = [[0,1],[0,2],[0,3],[1,4],[1,5],[2,4],[2,6],[3,5],[3,6],[4,7],[5,7],[6,7]];
+  const hl = [];
+  for (const pr of HLE) for (const ci of pr) {
+    hl.push(HLC[ci][0] * 1.004 - 0.002, HLC[ci][1] * 1.004 - 0.002, HLC[ci][2] * 1.004 - 0.002);
+  }
+  hlVAO = makeVAO({ p: hl });
+
+  const cube = { p: [], l: [] };
+  for (let f = 0; f < 6; f++) {
+    for (const cn of FACES[f].corners) {
+      cube.p.push(cn.p[0] - 0.5, cn.p[1] - 0.5, cn.p[2] - 0.5);
+      cube.l.push(FACE_LIGHT[f]);
+    }
+  }
+  const cubeVaoData = makeVAO(cube);
+  cubeVAO = cubeVaoData.vao;
+  cubeCount = cubeVaoData.count;
+
+  tracerVAO = gl.createVertexArray();
+  tracerBuf = gl.createBuffer();
+  gl.bindVertexArray(tracerVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, tracerBuf);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
+  resize();
+}
+
+/* ---------- Chunk-Streaming ---------- */
+function updateChunks() {
+  const pcx = Math.floor(player.x / CHUNK), pcz = Math.floor(player.z / CHUNK);
+  for (const [k, c] of chunks) {
+    if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > UNLOAD_DIST) {
+      freeChunkMesh(c);
+      chunks.delete(k);
+    }
+  }
+  let built = 0;
+  for (let ring = 0; ring <= RENDER_DIST && built < 2; ring++) {
+    for (let dx = -ring; dx <= ring && built < 2; dx++) {
+      for (let dz = -ring; dz <= ring && built < 2; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+        const c = getChunk(pcx + dx, pcz + dz);
+        if (c.dirty) { buildAndUpload(c); built++; }
+      }
+    }
+  }
+}
+
+/* ---------- Rendering ---------- */
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+    gl.viewport(0, 0, w, h);
+  }
+}
+
+function render() {
+  resize();
+  const light = daylight();
+  const dayMix = (light - 0.22) / 0.78;
+  const sky = [0.02 + 0.61 * dayMix, 0.03 + 0.79 * dayMix, 0.08 + 0.87 * dayMix];
+  let fogC = sky, fogNear = RENDER_DIST * 16 * 0.55, fogFar = RENDER_DIST * 16 - 6;
+  if (underwater) { fogC = [0.05, 0.18, 0.42]; fogNear = 2; fogFar = 20; }
+  gl.clearColor(fogC[0], fogC[1], fogC[2], 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  const proj = mPersp(75 * Math.PI / 180, canvas.width / Math.max(1, canvas.height), 0.1, 400);
+  const view = viewMatrix();
+  const cam = eyePos();
+
+  const pcx = Math.floor(player.x / CHUNK), pcz = Math.floor(player.z / CHUNK);
+  const list = [];
+  for (const c of chunks.values()) {
+    if (!c.meshO && !c.meshT) continue;
+    const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));
+    if (d > RENDER_DIST) continue;
+    list.push({ c, d });
+  }
+
+  gl.useProgram(progV);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, ATLAS._tex);
+  gl.uniform1i(locV.uTex, 0);
+  gl.uniformMatrix4fv(locV.uProj, false, proj);
+  gl.uniformMatrix4fv(locV.uView, false, view);
+  gl.uniform3f(locV.uCam, cam[0], cam[1], cam[2]);
+  gl.uniform1f(locV.uFogNear, fogNear);
+  gl.uniform1f(locV.uFogFar, fogFar);
+  gl.uniform3f(locV.uFogColor, fogC[0], fogC[1], fogC[2]);
+  gl.uniform1f(locV.uDay, light);
+
+  for (const it of list) {
+    if (!it.c.meshO) continue;
+    gl.uniform3f(locV.uOffset, it.c.cx * CHUNK, 0, it.c.cz * CHUNK);
+    gl.bindVertexArray(it.c.meshO.vao);
+    gl.drawElements(gl.TRIANGLES, it.c.meshO.count, gl.UNSIGNED_INT, 0);
+  }
+
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+  list.sort((a, b) => b.d - a.d);
+  for (const it of list) {
+    if (!it.c.meshT) continue;
+    gl.uniform3f(locV.uOffset, it.c.cx * CHUNK, 0, it.c.cz * CHUNK);
+    gl.bindVertexArray(it.c.meshT.vao);
+    gl.drawElements(gl.TRIANGLES, it.c.meshT.count, gl.UNSIGNED_INT, 0);
+  }
+  gl.depthMask(true);
+  gl.disable(gl.BLEND);
+
+  gl.useProgram(progL);
+  gl.uniformMatrix4fv(locL.uProj, false, proj);
+  gl.uniformMatrix4fv(locL.uView, false, view);
+  if (state === 'playing' && !player.dead) {
+    const o = eyePos(), d = playerDir();
+    const hit = raycastBlocks(o[0], o[1], o[2], d[0], d[1], d[2], REACH);
+    if (hit) {
+      gl.uniform3f(locL.uOffset, hit.x - 0.002, hit.y - 0.002, hit.z - 0.002);
+      gl.uniform4f(locL.uColor, 0, 0, 0, 0.85);
+      gl.bindVertexArray(hlVAO.vao);
+      gl.drawArrays(gl.LINES, 0, hlVAO.count);
+    }
+  }
+  if (tracers.length) {
+    const arr = new Float32Array(tracers.length * 6);
+    tracers.forEach((t, i) => {
+      arr.set(t.a, i * 6);
+      arr.set(t.b, i * 6 + 3);
+    });
+    gl.bindVertexArray(tracerVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, tracerBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
+    gl.uniform3f(locL.uOffset, 0, 0, 0);
+    gl.uniform4f(locL.uColor, 1, 0.9, 0.4, 0.9);
+    gl.drawArrays(gl.LINES, 0, tracers.length * 2);
+  }
+
+  gl.useProgram(progM);
+  gl.uniformMatrix4fv(locM.uProj, false, proj);
+  gl.uniformMatrix4fv(locM.uView, false, view);
+  gl.uniform1f(locM.uDay, light);
+  gl.bindVertexArray(cubeVAO);
+  for (const e of mobs) {
+    const base = mMul(mTrans(e.x, e.y, e.z), mRotY(e.yaw));
+    for (const part of MOB_PARTS[e.type]) {
+      let col = part.c;
+      if (e.hurtT > 0) col = [col[0] + (1 - col[0]) * 0.7, col[1] * 0.3, col[2] * 0.3];
+      gl.uniform3f(locM.uColor, col[0], col[1], col[2]);
+      const M = mMul(base, mMul(mTrans(part.o[0], part.o[1], part.o[2]), mScale(part.s[0], part.s[1], part.s[2])));
+      gl.uniformMatrix4fv(locM.uMat, false, M);
+      gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
+    }
+  }
+  gl.bindVertexArray(null);
+}
+
+/* ---------- Spieler-Update ---------- */
+function updatePlayer(dt) {
+  if (player.dead) return;
+  const fx = Math.floor(player.x), fz = Math.floor(player.z);
+  player.inWater = getBlock(fx, Math.floor(player.y + 0.4), fz) === WATER;
+  underwater = getBlock(fx, Math.floor(player.y + player.eye), fz) === WATER;
+
+  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  let mx = 0, mz = 0;
+  if (f || s) {
+    const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+    mx = -sy * f + cy * s;
+    mz = -cy * f - sy * s;
+    const l = Math.hypot(mx, mz);
+    mx /= l; mz /= l;
+  }
+  let speed = (keys.ShiftLeft || keys.ShiftRight) ? SPRINT : WALK;
+  if (mods.fly) speed *= 2.2;
+  if (player.inWater && !mods.fly) speed *= 0.55;
+  const acc = (player.onGround || mods.fly) ? 14 : 5;
+  player.vx += (mx * speed - player.vx) * Math.min(1, acc * dt);
+  player.vz += (mz * speed - player.vz) * Math.min(1, acc * dt);
+
+  const shift = keys.ShiftLeft || keys.ShiftRight;
+  if (mods.fly) {
+    const up = (keys.Space ? 1 : 0) - (shift ? 1 : 0);
+    player.vy += (up * 10 - player.vy) * Math.min(1, 10 * dt);
+  } else if (player.inWater) {
+    player.vy -= 10 * dt;
+    player.vy = Math.max(player.vy, -3.2);
+    if (keys.Space) player.vy = Math.min(player.vy + 26 * dt, 3.6);
+  } else {
+    player.vy -= GRAVITY * dt;
+    player.vy = Math.max(player.vy, -42);
+    if (keys.Space && player.onGround) player.vy = JUMP_V;
+  }
+
+  const wasVy = player.vy, wasGround = player.onGround;
+  collideEntity(player, dt);
+  if (!wasGround && player.onGround && !mods.fly && !player.inWater && wasVy < -13) {
+    damagePlayer(Math.floor((-wasVy - 13) / 3) + 1, 'fall');
+    hooks.sfx('land');
+  }
+  if (player.y < -12) {
+    if (mods.creative || mods.fly) {
+      player.x = spawnPoint.x; player.y = spawnPoint.y + 2; player.z = spawnPoint.z;
+      player.vx = player.vy = player.vz = 0;
+    } else {
+      damagePlayer(100, 'void');
+    }
+  }
+  if (!mods.creative && player.hp < player.maxHp && gameT - player.lastDmg > 6) {
+    player.hp = Math.min(player.maxHp, player.hp + dt * 0.6);
+  }
+}
+
+/* ---------- Audio ---------- */
+let actx = null;
+function ensureAudio() {
+  if (!actx) {
+    try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (err) {}
+  }
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+function sfx(name) {
+  if (!actx) return;
+  const t = actx.currentTime;
+  const mk = (type, f0, f1, dur, vol) => {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  };
+  switch (name) {
+    case 'break': mk('square', 110, 60, 0.08, 0.18); break;
+    case 'place': mk('square', 190, 140, 0.06, 0.15); break;
+    case 'pistol': mk('sawtooth', 300, 60, 0.12, 0.3); break;
+    case 'rifle': mk('sawtooth', 380, 80, 0.09, 0.25); break;
+    case 'empty': mk('square', 700, 700, 0.03, 0.08); break;
+    case 'eat': mk('sine', 300, 180, 0.12, 0.2); break;
+    case 'craft': mk('sine', 520, 660, 0.1, 0.18); break;
+    case 'hurt': mk('sawtooth', 160, 70, 0.2, 0.3); break;
+    case 'mobhit': mk('square', 260, 140, 0.07, 0.2); break;
+    case 'mobdie': mk('sawtooth', 200, 50, 0.25, 0.25); break;
+    case 'land': mk('square', 90, 55, 0.07, 0.15); break;
+    case 'zombie': mk('sawtooth', 85, 60, 0.4, 0.12); break;
+  }
+}
+
+/* ---------- UI ---------- */
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.style.opacity = 1;
+  toastT = 2.2;
+}
+function hitmark() {
+  crossEl.classList.add('hit');
+  hitT = 0.14;
+}
+
+const hotbarCanvases = [];
+function buildHotbarDOM() {
+  for (let i = 0; i < 9; i++) {
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+    const num = document.createElement('span');
+    num.className = 'num'; num.textContent = (i + 1);
+    const cv = document.createElement('canvas');
+    cv.width = 32; cv.height = 32;
+    const cnt = document.createElement('span');
+    cnt.className = 'cnt';
+    slot.appendChild(cv); slot.appendChild(num); slot.appendChild(cnt);
+    slot.addEventListener('click', () => { sel = i; refreshHotbar(); });
+    hotbarEl.appendChild(slot);
+    hotbarCanvases.push({ slot, cv, cnt });
+  }
+}
+function refreshHotbar() {
+  for (let i = 0; i < 9; i++) {
+    const { slot, cv, cnt } = hotbarCanvases[i];
+    slot.classList.toggle('selected', i === sel);
+    const g = cv.getContext('2d');
+    drawSlotIcon(g, hotbar[i]);
+    const id = hotbar[i];
+    if (!id) cnt.textContent = '';
+    else if (mods.creative && id < 100) cnt.textContent = '\u221E';
+    else cnt.textContent = countOf(id) > 0 ? countOf(id) : '';
+  }
+}
+
+function refreshInv() {
+  const grid = document.getElementById('inv-grid');
+  grid.innerHTML = '';
+  const ids = Object.keys(inv).map(Number).filter(id => inv[id] > 0);
+  ids.sort((a, b) => a - b);
+  for (const id of ids) {
+    const div = document.createElement('div');
+    div.className = 'inv-item';
+    const cv = document.createElement('canvas');
+    cv.width = 32; cv.height = 32;
+    drawSlotIcon(cv.getContext('2d'), id);
+    const cnt = document.createElement('span');
+    cnt.className = 'cnt'; cnt.textContent = inv[id];
+    div.appendChild(cv); div.appendChild(cnt);
+    div.title = itemName(id);
+    div.addEventListener('click', () => {
+      hotbar[sel] = id;
+      refreshHotbar();
+      toast(itemName(id) + ' -> Slot ' + (sel + 1));
+    });
+    grid.appendChild(div);
+  }
+  if (ids.length === 0) grid.innerHTML = '<i style="color:#667">Inventar leer. Bloecke abbauen!</i>';
+
+  const list = document.getElementById('craft-list');
+  list.innerHTML = '';
+  for (const r of RECIPES) {
+    const row = document.createElement('div');
+    row.className = 'craft-row';
+    const out = document.createElement('div');
+    out.className = 'out';
+    const ocv = document.createElement('canvas');
+    ocv.width = 32; ocv.height = 32;
+    drawSlotIcon(ocv.getContext('2d'), r.out);
+    const oname = document.createElement('span');
+    oname.textContent = itemName(r.out) + (r.n > 1 ? ' x' + r.n : '');
+    out.appendChild(ocv); out.appendChild(oname);
+    const ing = document.createElement('div');
+    ing.className = 'ing';
+    for (const pair of r.in) {
+      const sp = document.createElement('span');
+      const have = countOf(pair[0]);
+      sp.textContent = itemName(pair[0]) + ' ' + have + '/' + pair[1];
+      if (have < pair[1] && !mods.creative) sp.className = 'lack';
+      ing.appendChild(sp);
+    }
+    const btn = document.createElement('button');
+    btn.textContent = 'Herstellen';
+    btn.disabled = !canCraft(r);
+    btn.addEventListener('click', () => {
+      if (tryCraft(r)) {
+        hooks.sfx('craft');
+        toast(itemName(r.out) + ' hergestellt');
+        refreshInv(); refreshHotbar(); saveAll();
+      }
+    });
+    row.appendChild(out); row.appendChild(ing); row.appendChild(btn);
+    list.appendChild(row);
+  }
+}
+
+function refreshMods() {
+  const list = document.getElementById('mods-list');
+  list.innerHTML = '';
+  for (const d of MOD_DEFS) {
+    const row = document.createElement('div');
+    row.className = 'mod-row';
+    const label = document.createElement('div');
+    label.innerHTML = d.name + '<small>' + d.desc + '</small>';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!mods[d.key];
+    cb.addEventListener('change', () => {
+      mods[d.key] = cb.checked;
+      saveAll();
+      toast(d.name + ': ' + (cb.checked ? 'an' : 'aus'));
+    });
+    row.appendChild(label); row.appendChild(cb);
+    list.appendChild(row);
+  }
+}
+
+function setState(s) {
+  state = s;
+  if (typeof document === 'undefined' || !overlay) return;
+  overlay.style.display = (s === 'menu' || s === 'loading') ? 'flex' : 'none';
+  clickMsg.style.display = s === 'menu' ? '' : 'none';
+  invPanel.style.display = s === 'inv' ? 'flex' : 'none';
+  modsPanel.style.display = s === 'mods' ? 'flex' : 'none';
+  deathScreen.style.display = s === 'dead' ? 'flex' : 'none';
+  if (s === 'inv') refreshInv();
+  if (s === 'mods') refreshMods();
+  if (s === 'playing') refreshHotbar();
+}
+
+function lock() {
+  try {
+    const r = canvas.requestPointerLock();
+    if (r && r.catch) r.catch(() => {});
+  } catch (err) {}
+}
+function closePanels() {
+  setState('playing');
+  lock();
+}
+function respawn() {
+  player.dead = false;
+  player.hp = player.maxHp;
+  player.x = spawnPoint.x; player.y = spawnPoint.y + 1; player.z = spawnPoint.z;
+  player.vx = player.vy = player.vz = 0;
+  setState('playing');
+  lock();
+}
+
+/* ---------- Eingaben ---------- */
+function doAction(btn) {
+  const item = hotbar[sel];
+  if (btn === 0) {
+    if (item && itemKind(item) === 'gun') { shootGun(item); return; }
+    if (item && itemKind(item) === 'tool') { meleeAttack(ITEMS[item].dmg, 3.2); tryBreak(); return; }
+    meleeAttack(2, 2.2);
+    tryBreak();
+  } else if (btn === 2) {
+    if (item && itemKind(item) === 'gun') { shootGun(item); return; }
+    if (item && itemKind(item) === 'food') { eat(); return; }
+    tryPlace();
+  }
+}
+
+function initInput() {
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === canvas) {
+      if (state === 'menu' || state === 'inv' || state === 'mods') setState('playing');
+    } else if (state === 'playing') {
+      setState('menu');
+    }
+  });
+  overlay.addEventListener('click', () => { if (state === 'menu') lock(); });
+  document.getElementById('btn-respawn').addEventListener('click', respawn);
+  document.getElementById('btn-military').addEventListener('click', () => {
+    addItem(PISTOL, 1); addItem(RIFLE, 1); addItem(AMMO, 64);
+    if (hotbar.indexOf(PISTOL) === -1) hotbar[7] = PISTOL;
+    if (hotbar.indexOf(RIFLE) === -1) hotbar[8] = RIFLE;
+    refreshHotbar(); refreshMods(); saveAll();
+    toast('Militaer-Ausruestung erhalten!');
+  });
+
+  addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    if (e.repeat) return;
+    if (e.code === 'KeyE') {
+      if (state === 'playing') { setState('inv'); document.exitPointerLock(); }
+      else if (state === 'inv') closePanels();
+    } else if (e.code === 'KeyM') {
+      if (state === 'playing') { setState('mods'); document.exitPointerLock(); }
+      else if (state === 'mods') closePanels();
+    } else if (e.code === 'KeyF' && state === 'playing') {
+      mods.fly = !mods.fly;
+      toast('Flugmodus: ' + (mods.fly ? 'an' : 'aus'));
+      saveAll();
+    } else if (e.code === 'Escape' && (state === 'inv' || state === 'mods')) {
+      closePanels();
+    } else if (state === 'playing' && e.code.startsWith('Digit')) {
+      const d = +e.code.slice(5);
+      if (d >= 1 && d <= 9) { sel = d - 1; refreshHotbar(); }
+    }
+  });
+  addEventListener('keyup', e => { keys[e.code] = false; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseBtn = -1; });
+
+  addEventListener('mousemove', e => {
+    if (document.pointerLockElement !== canvas || state !== 'playing') return;
+    player.yaw -= e.movementX * 0.0023;
+    player.pitch -= e.movementY * 0.0023;
+    const lim = Math.PI / 2 - 0.01;
+    player.pitch = Math.max(-lim, Math.min(lim, player.pitch));
+  });
+  canvas.addEventListener('mousedown', e => {
+    ensureAudio();
+    if (state !== 'playing') { if (state === 'menu') lock(); return; }
+    if (document.pointerLockElement !== canvas) { lock(); return; }
+    mouseBtn = e.button;
+    actT = 0.28;
+    doAction(e.button);
+  });
+  addEventListener('mouseup', () => { mouseBtn = -1; });
+  addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('wheel', e => {
+    if (state !== 'playing') return;
+    sel = (sel + (e.deltaY > 0 ? 1 : -1) + 9) % 9;
+    refreshHotbar();
+  }, { passive: true });
+  addEventListener('resize', resize);
+}
+
+/* ---------- HUD ---------- */
+function updateHUD(dt) {
+  toastT -= dt;
+  if (toastT <= 0) toastEl.style.opacity = 0;
+  hitT -= dt;
+  if (hitT <= 0) crossEl.classList.remove('hit');
+
+  let hearts = '';
+  const full = Math.floor(player.hp / 2), half = player.hp % 2, empty = 10 - full - half;
+  for (let i = 0; i < full; i++) hearts += '<span style="color:#e53935">\u2764</span>';
+  if (half) hearts += '<span style="color:#e53935;opacity:0.45">\u2764</span>';
+  for (let i = 0; i < empty; i++) hearts += '<span style="color:#555">\u2764</span>';
+  healthEl.innerHTML = hearts;
+
+  const item = hotbar[sel];
+  if (item && itemKind(item) === 'gun') {
+    ammoEl.textContent = itemName(item) + ' | Munition: ' + countOf(AMMO);
+  } else if (item) {
+    ammoEl.textContent = itemName(item);
+  } else {
+    ammoEl.textContent = '';
+  }
+  waterEl.style.display = underwater ? 'block' : 'none';
+
+  infoT -= dt;
+  if (infoT <= 0) {
+    infoT = 0.25;
+    infoEl.innerHTML = 'FPS: ' + fps +
+      ' | XYZ: ' + player.x.toFixed(0) + ' ' + player.y.toFixed(0) + ' ' + player.z.toFixed(0) +
+      ' | ' + (isNight() ? 'Nacht' : 'Tag') +
+      ' | Mobs: ' + mobs.length +
+      (mods.creative ? ' | Kreativ' : '') + (mods.fly ? ' | Flug' : '');
+  }
+}
+
+/* ---------- Hauptschleife ---------- */
+function loop(ts) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.06, (ts - last) / 1000 || 0.016);
+  last = ts;
+  gameT += dt;
+  updateDayNight(dt);
+  gunCd = Math.max(0, gunCd - dt);
+  meleeCd = Math.max(0, meleeCd - dt);
+
+  if (state === 'playing') {
+    updatePlayer(dt);
+    if (mouseBtn >= 0) {
+      actT -= dt;
+      if (actT <= 0) { doAction(mouseBtn); actT = 0.22; }
+    }
+  }
+  updateChunks();
+  updateSpawns(dt);
+  updateDespawn();
+  for (let i = mobs.length - 1; i >= 0; i--) {
+    if (!updateMob(mobs[i], dt)) mobs.splice(i, 1);
+  }
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    tracers[i].ttl -= dt;
+    if (tracers[i].ttl <= 0) tracers.splice(i, 1);
+  }
+  render();
+  updateHUD(dt);
+  saveT -= dt;
+  if (saveT <= 0) { saveT = 5; saveAll(); }
+
+  fpsC++; fpsT += dt;
+  if (fpsT >= 0.5) { fps = Math.round(fpsC / fpsT); fpsC = 0; fpsT = 0; }
+}
+
+/* ---------- Vorbereitung / Start ---------- */
+function preload() {
+  loadAll();
+  const isDefault = player.x === 8.5 && player.y === 40 && player.z === 8.5;
+  if (isDefault) {
+    spawnPoint = findSpawn();
+    player.x = spawnPoint.x; player.y = spawnPoint.y; player.z = spawnPoint.z;
+  } else {
+    spawnPoint = { x: player.x, y: player.y, z: player.z };
+  }
+  const pcx = Math.floor(player.x / CHUNK), pcz = Math.floor(player.z / CHUNK);
+  const jobs = [];
+  for (let dx = -RENDER_DIST; dx <= RENDER_DIST; dx++) {
+    for (let dz = -RENDER_DIST; dz <= RENDER_DIST; dz++) jobs.push([pcx + dx, pcz + dz, dx * dx + dz * dz]);
+  }
+  jobs.sort((a, b) => a[2] - b[2]);
+  let i = 0;
+  function step() {
+    const t0 = performance.now();
+    while (i < jobs.length && performance.now() - t0 < 30) {
+      const c = getChunk(jobs[i][0], jobs[i][1]);
+      if (c.dirty) buildAndUpload(c);
+      i++;
+    }
+    loadingEl.textContent = 'Welt wird generiert ... ' + Math.round(100 * i / jobs.length) + '%';
+    if (i < jobs.length) requestAnimationFrame(step);
+    else {
+      loadingEl.style.display = 'none';
+      setState('menu');
+    }
+  }
+  requestAnimationFrame(step);
+}
+
+function boot() {
+  canvas = document.getElementById('game');
+  overlay = document.getElementById('overlay');
+  clickMsg = document.getElementById('click-msg');
+  loadingEl = document.getElementById('loading');
+  invPanel = document.getElementById('inv-panel');
+  modsPanel = document.getElementById('mods-panel');
+  deathScreen = document.getElementById('death-screen');
+  hotbarEl = document.getElementById('hotbar');
+  healthEl = document.getElementById('health');
+  ammoEl = document.getElementById('ammo-hud');
+  infoEl = document.getElementById('info');
+  toastEl = document.getElementById('toast');
+  waterEl = document.getElementById('water-overlay');
+  crossEl = document.getElementById('crosshair');
+
+  hooks.toast = toast;
+  hooks.sfx = sfx;
+  hooks.hitmark = hitmark;
+  hooks.death = () => { setState('dead'); document.exitPointerLock(); };
+
+  buildHotbarDOM();
+  initGL();
+  initInput();
+  refreshHotbar();
+  setState('loading');
+  preload();
+  requestAnimationFrame(loop);
+
+  window.__vc = {
+    state: () => state,
+    setState,
+    player,
+    mobs,
+    mods,
+    inv: () => inv,
+    hotbar: () => hotbar,
+    addItem,
+    spawnMob,
+    tp: (x, y, z) => { player.x = x; player.y = y; player.z = z; player.vx = player.vy = player.vz = 0; },
+  };
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.addEventListener('error', ev => {
+    if (loadingEl) {
+      loadingEl.style.display = 'block';
+      loadingEl.style.color = '#ff7777';
+      loadingEl.textContent = 'Fehler: ' + (ev.message || 'unbekannt');
+    }
+  });
+  boot();
+}

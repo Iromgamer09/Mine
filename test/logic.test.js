@@ -1,0 +1,285 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+const api = new Function(src + '\n;return {\n' +
+  'height, genChunk, getBlock, setBlock, getChunk, chunks, raycastBlocks, rayBox,\n' +
+  'addItem, countOf, takeItem, tryCraft, canCraft, RECIPES, itemName, inv, hotbar,\n' +
+  'player, mobs, spawnMob, updateMob, collideEntity, findSpawn, damagePlayer,\n' +
+  'shootGun, meleeAttack, tryBreak, tryPlace, eat, primaryAction, MOB_TYPES,\n' +
+  'updateSpawns, updateDespawn, setState, setSel: v => { sel = v; }, getSel: () => sel,\n' +
+  'advanceGuns: dt => { gunCd = Math.max(0, gunCd - dt); meleeCd = Math.max(0, meleeCd - dt); },\n' +
+  'mods, daylight, isNight, hash2, villageHouses, tracers, STONE, DIRT, SAND, LOG,\n' +
+  'PLANK, STICK, SWORD, IRON, AMMO, PISTOL, RIFLE, MEAT, GRASS, WATER, AIR, gameT: () => gameT,\n' +
+  'hooks\n};')();
+
+let failures = 0, passed = 0;
+function check(name, cond, extra) {
+  if (cond) { passed++; console.log('PASS  ' + name); }
+  else { failures++; console.log('FAIL  ' + name + (extra !== undefined ? '  [' + extra + ']' : '')); }
+}
+const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
+
+/* 1. Terrain */
+{
+  const h = api.height(100, 100);
+  check('Terrain-Hoehe ist ganzzahlig in [0,63]', Number.isInteger(h) && h >= 0 && h < 64, h);
+  let ok = true;
+  for (let i = 0; i < 500; i++) {
+    const v = api.height(Math.floor(Math.sin(i) * 5000), Math.floor(Math.cos(i) * 5000));
+    if (!Number.isInteger(v) || v < 0 || v >= 64) ok = false;
+  }
+  check('500 zufaellige Hoehen alle gueltig', ok);
+}
+
+/* 2. Chunk-Generierung */
+{
+  const c = api.genChunk(0, 0);
+  check('Chunk-Daten Groesse 16*16*64', c.length === 16 * 16 * 64);
+  let solid = 0, water = 0;
+  for (let i = 0; i < c.length; i++) { if (c[i] !== 0) solid++; if (c[i] === 7) water++; }
+  check('Chunk enthaelt solide Bloecke', solid > 1000, solid);
+  check('Boden y=0 ist massiv', c[(0 * 16 + 0) * 16 + 0] !== 0);
+  check('Wasser existiert irgendwo in der Welt (See)', (() => {
+    for (let cx = -4; cx <= 4; cx++) for (let cz = -4; cz <= 4; cz++) {
+      const b = api.genChunk(cx, cz);
+      for (let i = 0; i < b.length; i++) if (b[i] === 7) return true;
+    }
+    return false;
+  })());
+  let trees = 0;
+  for (let cx = -4; cx <= 4; cx++) for (let cz = -4; cz <= 4; cz++) {
+    const b = api.genChunk(cx, cz);
+    for (let i = 0; i < b.length; i++) if (b[i] === 5) trees++;
+  }
+  check('Baeume generiert (Holzstamm vorhanden)', trees > 0, trees);
+}
+
+/* 3. Doerfer deterministisch */
+{
+  const a = JSON.stringify(api.villageHouses(2, 2));
+  const b = JSON.stringify(api.villageHouses(2, 2));
+  check('Doerfer deterministisch', a === b);
+  let found = null;
+  for (let rx = -6; rx <= 6 && !found; rx++) for (let rz = -6; rz <= 6 && !found; rz++) {
+    const hs = api.villageHouses(rx, rz);
+    if (hs && hs.length) found = hs;
+  }
+  check('Dorf in 13x13 Regionen vorhanden', !!found);
+  if (found) {
+    const h0 = found[0];
+    check('Haus hat plausible Masse', h0.hw >= 2 && h0.hw <= 3 && h0.ground > 22);
+  }
+}
+
+/* 4. Block setzen + Edits-Persistenz ueber Chunk-Entladung */
+{
+  api.setBlock(50, 30, 50, api.SAND);
+  check('setBlock/getBlock Roundtrip', api.getBlock(50, 30, 50) === api.SAND);
+  api.chunks.delete('3,3');
+  check('Edit ueberlebt Chunk-Entladung', api.getBlock(50, 30, 50) === api.SAND);
+}
+
+/* 5. Raycast */
+{
+  api.setBlock(10, 40, 10, api.STONE);
+  const hit = api.raycastBlocks(10.5, 44, 10.5, 0, -1, 0, 8);
+  check('Raycast nach unten trifft Block', !!hit && hit.y === 40 && hit.ny === 1, hit && (hit.y + '/' + hit.ny));
+  const miss = api.raycastBlocks(10.5, 44, 10.5, 0, 1, 0, 8);
+  check('Raycast nach oben trifft nichts (_ueber Hoehe 64)', miss === null || miss.dist > 8);
+  const diag = api.raycastBlocks(10.5, 40.5, 10.5, 1, 0, 0, 3);
+  check('Raycast horizontal: Startzelle ist der Stein selbst', !!diag && diag.x === 10 && diag.dist === 0);
+}
+
+/* 6. Physik: Entity landet auf Boden */
+{
+  const e = { x: 10.5, y: 45, z: 10.5, vx: 0, vy: 0, vz: 0, w: 0.3, h: 1.8, onGround: false, hitWall: false };
+  for (let i = 0; i < 400; i++) { e.vy -= 26 / 60; e.vy = Math.max(e.vy, -42); api.collideEntity(e, 1 / 60); }
+  check('Entity landet auf Block y=40 (y=41)', approx(e.y, 41, 0.05) && e.onGround, e.y.toFixed(3));
+  check('Kein NaN nach Physik', Number.isFinite(e.x) && Number.isFinite(e.y) && Number.isFinite(e.z));
+
+  for (let x = 14; x <= 14; x++) for (let y = 41; y <= 44; y++) for (let z = 9; z <= 12; z++) api.setBlock(x, y, z, api.STONE);
+  const w = { x: 10.5, y: 41, z: 10.5, vx: 5, vy: 0, vz: 0, w: 0.3, h: 1.8, onGround: false, hitWall: false };
+  for (let i = 0; i < 120; i++) api.collideEntity(w, 1 / 60);
+  check('Wand-Blockade: Entity stoppt an Steinwand', w.x < 13.9, w.x.toFixed(2));
+}
+
+/* 7. Inventar & Crafting-Kette */
+{
+  api.addItem(api.LOG, 2);
+  const planks = api.RECIPES.find(r => r.out === api.PLANK);
+  check('Craft Bretter aus Holz', api.tryCraft(planks) && api.countOf(api.PLANK) >= 4);
+  const sticks = api.RECIPES.find(r => r.out === api.STICK);
+  check('Craft Stoecke aus Brettern', api.tryCraft(sticks) && api.countOf(api.STICK) >= 4);
+  const sword = api.RECIPES.find(r => r.out === api.SWORD);
+  const before = api.countOf(api.PLANK);
+  check('Craft Schwert', api.tryCraft(sword) && api.countOf(api.SWORD) === 1);
+  check('Zutaten wurden abgezogen', api.countOf(api.PLANK) === before - 2);
+  const rifle = api.RECIPES.find(r => r.out === api.RIFLE);
+  check('Gewehr ohne Zutaten nicht craftbar', !api.canCraft(rifle) && !api.tryCraft(rifle));
+  api.addItem(api.IRON, 10); api.addItem(api.PLANK, 10); api.addItem(api.STICK, 10);
+  check('Gewehr mit Zutaten craftbar', api.tryCraft(rifle) && api.countOf(api.RIFLE) === 1);
+  check('takeItem verhindert negativen Bestand', !api.takeItem(api.AMMO, 5) && api.countOf(api.AMMO) === 0);
+}
+
+/* 8. Schusswaffe: Munition wird verbraucht, Mob nimmt Schaden */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  const p = api.player;
+  p.x = 10.5; p.y = 59; p.z = 10.5; p.yaw = 0; p.pitch = 0; p.dead = false; p.hp = 20;
+  api.spawnMob('pig', 10.5, 59.8, 4.5);
+  const pig = api.mobs[api.mobs.length - 1];
+  api.addItem(api.AMMO, 10);
+  api.shootGun(api.PISTOL);
+  check('Munition -1 nach Schuss', api.countOf(api.AMMO) === 9, api.countOf(api.AMMO));
+  check('Treffer: Schwein hat Schaden', pig.hp < pig.t.hp, pig.hp);
+  check('Tracer erzeugt', api.tracers.length === 1);
+  for (let i = 0; i < 30; i++) { api.advanceGuns(0.4); api.shootGun(api.PISTOL); }
+  check('Schuesse ohne Munition abgewiesen (30 Zeit-Schuesse, 9 Munition)', api.countOf(api.AMMO) === 0, api.countOf(api.AMMO));
+  check('Ziel-Mob durch Schuesse getoetet', pig.hp <= 0, pig.hp);
+  api.mobs.length = 0;
+  api.tracers.length = 0;
+}
+
+/* 9. Nahkampf */
+{
+  const p = api.player;
+  p.x = 10.5; p.y = 59; p.z = 10.5; p.yaw = 0; p.pitch = 0; p.dead = false;
+  api.spawnMob('zombie', 10.5, 59.2, 8.0);
+  const z = api.mobs[api.mobs.length - 1];
+  const ok = api.meleeAttack(5, 3.2);
+  check('Nahkampf trifft Mob in Reichweite', ok === true);
+  check('Zombie HP reduziert', z.hp < z.t.hp, z.hp);
+  api.mobs.length = 0;
+}
+
+/* 10. Mob-KI: Zombie verfolgt Spieler, wird nicht NaN */
+{
+  const p = api.player;
+  p.x = 10.5; p.y = 45; p.z = 10.5; p.dead = false; p.hp = 20;
+  api.spawnMob('zombie', 16.5, 45, 10.5);
+  const z = api.mobs[api.mobs.length - 1];
+  let nan = false;
+  for (let i = 0; i < 600; i++) {
+    if (!api.updateMob(z, 1 / 60)) break;
+    if (!Number.isFinite(z.x) || !Number.isFinite(z.y) || !Number.isFinite(z.z)) { nan = true; break; }
+  }
+  check('Zombie-Update 10s ohne NaN', !nan);
+  check('Zombie ist naeher am Spieler als Start', Math.hypot(z.x - p.x, z.z - p.z) < 6 || z.hp <= 0, Math.hypot(z.x - p.x, z.z - p.z).toFixed(2));
+  api.mobs.length = 0;
+}
+
+/* 11. Schaden & Tod */
+{
+  const p = api.player;
+  p.dead = false; p.hp = 20; api.mods.creative = false;
+  let deathCalled = false;
+  api.hooks.death = () => { deathCalled = true; };
+  api.damagePlayer(15, 'test');
+  check('Schaden reduziert HP', p.hp === 5, p.hp);
+  api.damagePlayer(10, 'test');
+  check('Tod bei 0 HP', p.hp === 0 && p.dead && deathCalled);
+  p.dead = false; p.hp = 20;
+  api.mods.creative = true;
+  api.damagePlayer(5, 'test');
+  check('Kreativmodus: kein Schaden', p.hp === 20);
+  api.mods.creative = false;
+  api.setState('menu');
+  api.damagePlayer(5, 'test');
+  check('Kein Schaden waehrend Menue-Status', p.hp === 20);
+  api.setState('playing');
+}
+
+/* 12. Essen */
+{
+  const p = api.player;
+  p.hp = 8; p.dead = false;
+  api.setSel(0);
+  api.hotbar[0] = api.MEAT;
+  api.addItem(api.MEAT, 2);
+  const meatBefore = api.countOf(api.MEAT);
+  api.eat();
+  check('Fleisch heilt +6 HP', p.hp === 14, p.hp);
+  check('Fleisch verbraucht', api.countOf(api.MEAT) === meatBefore - 1, api.countOf(api.MEAT) + ' vs ' + meatBefore);
+  p.hp = 20;
+  api.eat();
+  check('Essen bei vollem HP abgelehnt', p.hp === 20 && api.countOf(api.MEAT) === meatBefore - 1);
+}
+
+/* 13. Abbauen & Platzieren */
+{
+  const p = api.player;
+  p.x = 10.5; p.z = 10.5; p.y = 44; p.pitch = -Math.PI / 2; p.yaw = 0; p.dead = false;
+  api.setState('playing');
+  api.mods.creative = false;
+  for (let x = 8; x <= 12; x++) for (let z = 8; z <= 12; z++) api.setBlock(x, 40, z, api.STONE);
+  api.setSel(0);
+  api.hotbar[0] = api.DIRT;
+  api.addItem(api.DIRT, 5);
+  const cntBefore = api.countOf(api.DIRT);
+  api.tryPlace();
+  check('Block platziert (auf Plattform y=41)', api.getBlock(10, 41, 10) === api.DIRT);
+  check('Inventar -1 beim Platzieren', api.countOf(api.DIRT) === cntBefore - 1);
+  api.tryBreak();
+  check('Block abgebaut (y=41 wieder Luft)', api.getBlock(10, 41, 10) === api.AIR);
+  check('Abbau gibt Drop (Erde)', api.countOf(api.DIRT) === cntBefore);
+  p.pitch = 0;
+}
+
+/* 14. Spawn-Suche */
+{
+  const sp = api.findSpawn();
+  const h = api.height(Math.floor(sp.x), Math.floor(sp.z));
+  check('Spawn ueber Land (nicht im Wasser)', h > 22, h);
+  check('Spawn-Y ueber Boden', sp.y >= h + 1);
+}
+
+/* 15. Mob-Spawning-Schleife */
+{
+  api.mobs.length = 0;
+  const p = api.player;
+  p.x = 10.5; p.y = 45; p.z = 10.5;
+  for (let i = 0; i < 400; i++) { api.updateSpawns(0.1); api.updateDespawn(); }
+  check('Mobs spawnen mit der Zeit', api.mobs.length > 0, api.mobs.length);
+  let nan = false;
+  for (let i = 0; i < 300; i++) {
+    for (const m of api.mobs) api.updateMob(m, 0.05);
+    if (api.mobs.some(m => !Number.isFinite(m.x + m.y + m.z))) nan = true;
+  }
+  check('Gespawnte Mobs 15s stabil (kein NaN)', !nan);
+  api.mobs.length = 0;
+}
+
+/* 16. Tag/Nacht */
+{
+  for (let i = 0; i < 1000; i++) { /* dayT via daylight pruefen */ }
+  const d = api.daylight();
+  check('daylight() in [0.22, 1]', d >= 0.22 && d <= 1, d);
+}
+
+/* 17. RayBox */
+{
+  const t = api.rayBox(0, 0, 0, 0, 0, -1, -0.5, -0.5, -5, 0.5, 0.5, -4);
+  check('rayBox trifft Box vor Strahl', Number.isFinite(t) && t >= 4 && t <= 5, t);
+  const t2 = api.rayBox(0, 0, 0, 1, 0, 0, -0.5, -0.5, -5, 0.5, 0.5, -4);
+  check('rayBox verfehlt seitlich', t2 === Infinity);
+}
+
+/* 18. primaryAction verursacht keinen Crash in allen Hotbar-Konstellationen */
+{
+  api.setState('playing');
+  const p = api.player;
+  p.x = 10.5; p.y = 44; p.z = 10.5; p.pitch = -0.5; p.dead = false;
+  const saved = api.hotbar.slice();
+  for (const id of [0, api.SWORD, api.PISTOL, api.RIFLE, api.MEAT, api.DIRT, api.STONE]) {
+    api.hotbar[api.getSel()] = id;
+    api.primaryAction();
+  }
+  api.hotbar = saved;
+  check('primaryAction mit allen Item-Typen ohne Crash', true);
+}
+
+console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
+process.exit(failures ? 1 : 0);
