@@ -15,7 +15,8 @@ const api = new Function(src + '\n;return {\n' +
   'COBBLE, GOLD_ORE, GOLD, SHOTGUN, GRENADE, MEDKIT, ITEMS, MOB_TYPES, LEAVES,\n' +
   'throwGrenade, updateGrenades, grenades, explode, gameT: () => gameT, hooks,\n' +
   'GOLD_BLOCK, LAMP, WOOL, DIAMOND_ORE, DIAMOND, DIAMOND_SWORD, SNIPER, VEST, APPLE,\n' +
-  'MOD_DEFS, tryBreak, itemName, itemKind, damagePlayer, updatePlayer, hurtMob, removeMob, GLASS\n};')();
+  'MOD_DEFS, tryBreak, itemName, itemKind, damagePlayer, updatePlayer, hurtMob, removeMob, GLASS,\n' +
+  'STONE_BRICK, PUMPKIN, ICE, BOW, ARROW, MG, RPG, ROCKET, SEA, countOf\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -607,6 +608,117 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
     if ((api.inv[api.APPLE] || 0) > 0) got = true;
   }
   check('Apfel droppt gelegentlich aus Laub', got);
+}
+
+/* 41. Neue Bloecke Runde 4 */
+{
+  check('Steinziegel definiert', api.itemName(api.STONE_BRICK) === 'Steinziegel');
+  check('Kuerbis definiert', api.itemName(api.PUMPKIN) === 'Kuerbis');
+  check('Eis definiert', api.itemName(api.ICE) === 'Eis');
+  check('alle drei sind platzierbare Bloecke', api.itemKind(api.STONE_BRICK) === 'block' && api.itemKind(api.PUMPKIN) === 'block' && api.itemKind(api.ICE) === 'block');
+}
+
+/* 42. Eis-Seen & Kuerbisse in der Welt */
+{
+  let ice = 0, pump = 0;
+  for (let cx = -5; cx <= 5; cx++) for (let cz = -5; cz <= 5; cz++) {
+    const b = api.genChunk(cx, cz);
+    for (let i = 0; i < b.length; i++) { if (b[i] === api.ICE) ice++; if (b[i] === api.PUMPKIN) pump++; }
+  }
+  check('Eis auf gefrorenen Seen (Schneebiom)', ice > 0, ice);
+  check('Kuerbisse wachsen auf Wiesen', pump > 0, pump);
+}
+
+/* 43. Neue Waffen-Items Runde 4 */
+{
+  check('Bogen ist gun mit Pfeil-Munition', api.ITEMS[api.BOW].kind === 'gun' && api.ITEMS[api.BOW].ammo === api.ARROW);
+  check('Pfeil ist Material', api.ITEMS[api.ARROW].kind === 'mat');
+  check('MG ist gun und schneller als Sturmgewehr', api.ITEMS[api.MG].kind === 'gun' && api.ITEMS[api.MG].cd < 0.1);
+  check('Panzerfaust ist Projektil-Waffe', api.ITEMS[api.RPG].projectile === true);
+  check('Panzerfaust nutzt Raketen', api.ITEMS[api.RPG].ammo === api.ROCKET);
+  check('Rakete ist Material', api.ITEMS[api.ROCKET].kind === 'mat');
+}
+
+/* 44. Neue Rezepte Runde 4 */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  const craft = (outId, give, want) => {
+    for (const k in api.inv) delete api.inv[k];
+    for (const g of give) api.addItem(g[0], g[1]);
+    const r = api.RECIPES.find(x => x.out === outId);
+    return api.tryCraft(r) && (api.inv[outId] || 0) >= want;
+  };
+  check('Steinziegel craftbar (2 Stein = 4)', craft(api.STONE_BRICK, [[api.STONE, 2]], 4));
+  check('Bogen craftbar (3 Stoecke + 1 Wolle)', craft(api.BOW, [[api.STICK, 3], [api.WOOL, 1]], 1));
+  check('Pfeile craftbar (Stock + Brett = 2)', craft(api.ARROW, [[api.STICK, 1], [api.PLANK, 1]], 2));
+  check('MG craftbar', craft(api.MG, [[api.IRON, 6], [api.GOLD, 2], [api.PLANK, 2]], 1));
+  check('Panzerfaust craftbar', craft(api.RPG, [[api.IRON, 5], [api.GOLD, 2]], 1));
+  check('Raketen craftbar (1 TNT + 2 Eisen = 2)', craft(api.ROCKET, [[api.TNT, 1], [api.IRON, 2]], 2));
+}
+
+/* 45. Bogen schieusst mit Pfeilen */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.ARROW, 5);
+  api.hotbar[0] = api.BOW;
+  api.setSel(0);
+  const p = api.player;
+  p.x = 10.5; p.y = 45; p.z = 10.5; p.yaw = 0; p.pitch = 0; p.dead = false;
+  api.advanceGuns(0.5);
+  const t0 = api.tracers.length;
+  api.shootGun(api.BOW);
+  check('Bogenschuss erzeugt Tracer', api.tracers.length === t0 + 1);
+  check('Bogen verbraucht Pfeil (5 -> 4)', api.countOf(api.ARROW) === 4, api.countOf(api.ARROW));
+  api.tracers.length = 0;
+}
+
+/* 46. Panzerfaust feuert Rakete, die explodiert */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.ROCKET, 2);
+  api.hotbar[0] = api.RPG;
+  api.setSel(0);
+  const p = api.player;
+  p.x = 10.5; p.y = 44; p.z = 10.5; p.yaw = 0; p.pitch = 0; p.dead = false; p.vx = 0; p.vy = 0; p.vz = 0;
+  api.advanceGuns(2);
+  api.shootGun(api.RPG);
+  check('Rakete im Flug', api.grenades.length === 1, api.grenades.length);
+  check('Rakete verbraucht (2 -> 1)', api.countOf(api.ROCKET) === 1);
+  for (let i = 0; i < 500; i++) api.updateGrenades(0.016);
+  check('Rakete explodiert irgendwann', api.grenades.length === 0);
+}
+
+/* 47. Spinne definiert */
+{
+  check('Spinne definiert', !!api.MOB_TYPES.spider);
+  check('Spinne ist feindlich & schnell', api.MOB_TYPES.spider.hostile === true && api.MOB_TYPES.spider.speed > 2.8);
+  api.spawnMob('spider', 70.5, 41, 70.5);
+  check('Spinne spawnt', api.mobs.length > 0 && api.mobs[api.mobs.length - 1].type === 'spider');
+  api.mobs.length = 0;
+}
+
+/* 48. Riesige-Explosionen-Mod */
+{
+  api.setState('playing');
+  api.mods.creative = false; api.mods.bigBoom = false;
+  check('bigBoom-Mod vorhanden', api.MOD_DEFS.some(m => m.key === 'bigBoom'));
+  check('bigBoom standardmaessig aus', api.mods.bigBoom === false);
+  const bx = 90, by = 50, bz = 90;
+  api.setBlock(bx, by, bz, api.STONE);
+  api.setBlock(bx, by, bz + 4, api.STONE);
+  api.explode(bx + 0.5, by + 0.5, bz + 0.5);
+  check('kleine Explosion: Block bei Distanz 4 bleibt', api.getBlock(bx, by, bz + 4) === api.STONE);
+  api.setBlock(bx, by, bz, api.STONE);
+  api.setBlock(bx, by, bz + 4, api.STONE);
+  api.mods.bigBoom = true;
+  api.explode(bx + 0.5, by + 0.5, bz + 0.5);
+  api.mods.bigBoom = false;
+  check('grosse Explosion: Block bei Distanz 4 zerstoert', api.getBlock(bx, by, bz + 4) === api.AIR, api.getBlock(bx, by, bz + 4));
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');

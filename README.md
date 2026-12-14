@@ -14,13 +14,15 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 - **Texturen**: alle Block- und Item-Texturen werden prozedural gezeichnet
 - **Bäume & Dörfer**: zufällige Wälder und generierte Dörfer mit Häusern (Wände, Fenster, Türen, Dach)
 - **First-Person**: Maussteuerung (Pointer Lock), Springen, Schwimmen, Sprinten, Fallschaden
-- **Blöcke**: abbauen, setzen, 20 Blocktypen (inkl. Glas, Ziegel, Sandsäcke, Eisen-/Gold-/Diamanterz, Goldblock, Lampe, Wolle, TNT, Schnee, Bruchstein)
-- **Kreaturen**: Schweine, Kühe, Schafe & Hühner (neutral, droppen Fleisch/Wolle), Zombies (jagen dich nachts), Skelette (schießen aus der Distanz) und Creeper (zischen & explodieren in deiner Nähe!)
+- **Blöcke**: abbauen, setzen, 23 Blocktypen (inkl. Glas, Ziegel, Sandsäcke, Erze, Goldblock, Lampe, Wolle, Steinziegel, Kürbisse, Eis, TNT, Schnee, Bruchstein)
+- **Kreaturen**: Schweine, Kühe, Schafe & Hühner (neutral, droppen Fleisch/Wolle), Zombies (jagen dich nachts), Skelette (schießen aus der Distanz), Spinnen (flink!) und Creeper (zischen & explodieren in deiner Nähe!)
 - **Inventar & Items**: 9-Slot-Hotbar, Sammel-Inventar mit Item-Icons („Skins")
 - **Crafting**: Bretter, Stöcke, Schwert, Glas, Ziegel, Sandsäcke, Eisenbarren, Munition, Pistole, Sturmgewehr
-- **Waffen & Militär**: Schwert & Diamantschwert (Nahkampf), Pistole, Sturmgewehr, Schrotflinte (6 Streuschüsse) & Scharfschützengewehr (extrem präzise), Granaten (wurfbar), Schutzweste (-40% Schaden), Verbandskasten (+20 HP), Sandsäcke – Ausrüstung gibt's im Mods-Menü
-- **Mods-Menü** (Taste `M`): Flugmodus, Kreativmodus, Monster aus, Immer Tag, Kein Fallschaden + Militär-Loadout
+- **Waffen & Militär**: Schwert & Diamantschwert (Nahkampf), Pistole, Sturmgewehr, Maschinengewehr (Feuerwalze), Schrotflinte (6 Streuschüsse), Scharfschützengewehr (extrem präzise), Panzerfaust mit Raketen (explosive Projektile!), Bogen & Pfeile, Granaten (wurfbar), Schutzweste (-40% Schaden), Verbandskasten (+20 HP), Sandsäcke – Ausrüstung gibt's im Mods-Menü
+- **Mods-Menü** (Taste `M`): Flugmodus, Kreativmodus, Monster aus, Immer Tag, Kein Fallschaden, Riesige Explosionen + Militär-Loadout
 - **Äpfel**: droppen gelegentlich beim Laub-Abbauen
+- **Eis-Seen**: gefrorene Wasserflächen in kalten Regionen
+- **Kürbisse**: wachsen verstreut auf Wiesen
 - **Kills-Zähler** im HUD + Kompass (Blickrichtung)
 - **TNT**: craftbar, explodiert mit Kettenreaktion, Schaden & Rückstoß – per Schuss zündbar
 - **Schneegipfel**: hohe Berge sind mit Schnee bedeckt
@@ -59,10 +61,13 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 10. **Diamanterz** (unter Hoehe 7) → **Diamant** (3 Erz = 1), **Diamantschwert** = 2 Diamant + 1 Stock
 11. **Scharfschützengewehr** = 4 Eisen + 2 Gold + 1 Diamant, **Schutzweste** = 4 Eisen + 2 Wolle
 12. **Goldblock** = 9 Goldbarren (rückcraftbar), **Lampe** = 1 Gold + 1 Glas, **Wolle** = 3 Laub
-13. Tipp: **Sandsäcke** (4 Sand = 2) bauen Schutzwall gegen Zombies
-14. Tipp: Auf **TNT schießen** zündet es sofort – Kettenreaktionen möglich!
-15. Tipp: **Granaten werfen** = Granate in die Hand nehmen und Linksklick – Achtung, eigene Schäden!
-16. Tipp: **Creeper** zischen, bevor sie explodieren – dann schnell wegrennen!
+13. **Steinziegel** = 2 Stein = 4, **Bogen** = 3 Stöcke + 1 Wolle, **Pfeile** = Stock + Brett = 2
+14. **Maschinengewehr** = 6 Eisen + 2 Gold + 2 Bretter, **Panzerfaust** = 5 Eisen + 2 Gold
+15. **Raketen** = 1 TNT + 2 Eisen = 2 (Panzerfaust-Munition!)
+16. Tipp: **Sandsäcke** (4 Sand = 2) bauen Schutzwall gegen Zombies
+17. Tipp: Auf **TNT schießen** zündet es sofort – Kettenreaktionen möglich!
+18. Tipp: **Granaten werfen** = Granate in die Hand nehmen und Linksklick – Achtung, eigene Schäden!
+19. Tipp: **Creeper** zischen, bevor sie explodieren – dann schnell wegrennen!
 
 ## Tests
 
@@ -72,7 +77,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-123 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion), Rüstungsschutz, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler.
+153 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler.
 
 ## Technik
 
