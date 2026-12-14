@@ -785,6 +785,7 @@ const TILE = 16, COLS = 8, ROWS = 2;
 
 let canvas, gl;
 let ATLAS = null;
+let texAtlas = null;
 let progV, progL, progM, locV, locL, locM;
 let cubeVAO, cubeCount, hlVAO, tracerVAO, tracerBuf;
 let overlay, clickMsg, loadingEl, invPanel, modsPanel, deathScreen;
@@ -1098,8 +1099,8 @@ function initGL() {
   locM = uni(progM, ['uProj', 'uView', 'uMat', 'uColor', 'uDay']);
 
   ATLAS = makeAtlas();
-  const tex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, tex);
+  texAtlas = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texAtlas);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ATLAS);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -1198,7 +1199,7 @@ function render() {
 
   gl.useProgram(progV);
   gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, ATLAS._tex);
+  gl.bindTexture(gl.TEXTURE_2D, texAtlas);
   gl.uniform1i(locV.uTex, 0);
   gl.uniformMatrix4fv(locV.uProj, false, proj);
   gl.uniformMatrix4fv(locV.uView, false, view);
