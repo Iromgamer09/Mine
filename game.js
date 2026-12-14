@@ -1024,17 +1024,26 @@ function freeChunkMesh(c) {
 function buildMesh(c) {
   const O = { p: [], u: [], l: [], i: [] }, T = { p: [], u: [], l: [], i: [] };
   const blocks = c.blocks;
-  const bx = c.cx * CHUNK, bz = c.cz * CHUNK;
+  const grids = [];
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    grids[(dz + 1) * 3 + (dx + 1)] = getChunk(c.cx + dx, c.cz + dz).blocks;
+  }
+  const gb = (lx, y, lz) => {
+    if (y < 0) return STONE;
+    if (y >= HEIGHT) return AIR;
+    const gx = lx < 0 ? -1 : (lx >= CHUNK ? 1 : 0);
+    const gz = lz < 0 ? -1 : (lz >= CHUNK ? 1 : 0);
+    return grids[(gz + 1) * 3 + (gx + 1)][idx3(lx - gx * CHUNK, y, lz - gz * CHUNK)];
+  };
   for (let y = 0; y < HEIGHT; y++) for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
     const id = blocks[idx3(lx, y, lz)];
     if (id === AIR) continue;
     const trans = (id === WATER || id === GLASS);
     const B = trans ? T : O;
     const tiles = BLOCKS[id].tiles;
-    const wx = bx + lx, wz = bz + lz;
     for (let f = 0; f < 6; f++) {
       const face = FACES[f];
-      const nb = getBlock(wx + face.dir[0], y + face.dir[1], wz + face.dir[2]);
+      const nb = gb(lx + face.dir[0], y + face.dir[1], lz + face.dir[2]);
       const draw = trans ? (nb !== id && !isOpaque(nb)) : !isOpaque(nb);
       if (!draw) continue;
       const tile = tiles[f];
@@ -1129,9 +1138,10 @@ function updateChunks() {
     }
   }
   let built = 0;
-  for (let ring = 0; ring <= RENDER_DIST && built < 2; ring++) {
-    for (let dx = -ring; dx <= ring && built < 2; dx++) {
-      for (let dz = -ring; dz <= ring && built < 2; dz++) {
+  const budget = state === 'playing' ? 2 : 6;
+  for (let ring = 0; ring <= RENDER_DIST && built < budget; ring++) {
+    for (let dx = -ring; dx <= ring && built < budget; dx++) {
+      for (let dz = -ring; dz <= ring && built < budget; dz++) {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
         const c = getChunk(pcx + dx, pcz + dz);
         if (c.dirty) { buildAndUpload(c); built++; }
@@ -1664,9 +1674,10 @@ function preload() {
     spawnPoint = { x: player.x, y: player.y, z: player.z };
   }
   const pcx = Math.floor(player.x / CHUNK), pcz = Math.floor(player.z / CHUNK);
+  const PRELOAD = 2;
   const jobs = [];
-  for (let dx = -RENDER_DIST; dx <= RENDER_DIST; dx++) {
-    for (let dz = -RENDER_DIST; dz <= RENDER_DIST; dz++) jobs.push([pcx + dx, pcz + dz, dx * dx + dz * dz]);
+  for (let dx = -PRELOAD; dx <= PRELOAD; dx++) {
+    for (let dz = -PRELOAD; dz <= PRELOAD; dz++) jobs.push([pcx + dx, pcz + dz, dx * dx + dz * dz]);
   }
   jobs.sort((a, b) => a[2] - b[2]);
   let i = 0;
@@ -1677,7 +1688,7 @@ function preload() {
       if (c.dirty) buildAndUpload(c);
       i++;
     }
-    loadingEl.textContent = 'Welt wird generiert ... ' + Math.round(100 * i / jobs.length) + '%';
+    loadingEl.textContent = 'Welt wird generiert ... ' + Math.round(100 * i / jobs.length) + '% (bitte kurz warten)';
     if (i < jobs.length) requestAnimationFrame(step);
     else {
       loadingEl.style.display = 'none';
