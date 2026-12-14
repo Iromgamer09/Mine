@@ -170,5 +170,19 @@
 </div>
 
 <script src="game.js"></script>
+<script>
+  window.setTimeout(function () {
+    var l = document.getElementById('loading');
+    var stuck = !window.__vc || window.__vc.state() === 'loading';
+    if (l && stuck) {
+      l.style.color = '#ffd54f';
+      l.innerHTML = 'Laden dauert ungew\u00f6hnlich lang oder h\u00e4ngt.<br>' +
+        'Tipps: Seite in einem <b>eigenen Tab</b> \u00f6ffnen (nicht in einer Vorschau),<br>' +
+        'Tab im Vordergrund lassen, oder Seite neu laden (Strg + F5).<br>' +
+        'WebGL2 wird ben\u00f6tigt (aktuelles Chrome/Edge/Firefox).';
+    }
+  }, 12000);
+</script>
+<noscript><p style="color:#ff7777">JavaScript ist deaktiviert – das Spiel ben&ouml;tigt JavaScript.</p></noscript>
 </body>
 </html>

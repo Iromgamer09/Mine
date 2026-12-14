@@ -1689,7 +1689,7 @@ function preload() {
       i++;
     }
     loadingEl.textContent = 'Welt wird generiert ... ' + Math.round(100 * i / jobs.length) + '% (bitte kurz warten)';
-    if (i < jobs.length) requestAnimationFrame(step);
+    if (i < jobs.length) setTimeout(step, 0);
     else {
       loadingEl.style.display = 'none';
       setState('menu');
@@ -1749,5 +1749,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       loadingEl.textContent = 'Fehler: ' + (ev.message || 'unbekannt');
     }
   });
-  boot();
+  try {
+    boot();
+  } catch (err) {
+    loadingEl.style.display = 'block';
+    loadingEl.style.color = '#ff7777';
+    loadingEl.textContent = 'Fehler beim Start: ' + err.message;
+  }
 }
