@@ -84,6 +84,9 @@
   }
   .craft-row button:disabled { background: #333; color: #777; cursor: not-allowed; }
   #mods-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 380px; }
+  #chest-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 640px; }
+  #chest-grid, #chest-inv { display: flex; flex-wrap: wrap; gap: 6px; min-height: 56px; }
+  #chest-panel h3 { font-size: 14px; color: #b8c; margin: 6px 0 2px; }
   .mod-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 4px; border-bottom: 1px solid #223; font-size: 14px; }
   .mod-row small { display: block; color: #889; font-size: 11px; }
   .mod-row input { width: 18px; height: 18px; cursor: pointer; }
@@ -137,6 +140,16 @@
   <div class="hint">E oder Esc zum Schlie&szlig;en</div>
 </div>
 
+<div id="chest-panel" class="panel">
+  <h2>Kiste</h2>
+  <div class="hint">Klicke einen Gegenstand in der Kiste, um ihn ins Inventar zu nehmen &ndash; oder im Inventar, um ihn einzulagern.</div>
+  <h3>Kisten-Inhalt</h3>
+  <div id="chest-grid"></div>
+  <h3>Dein Inventar</h3>
+  <div id="chest-inv"></div>
+  <div class="hint">E oder Esc zum Schlie&szlig;en</div>
+</div>
+
 <div id="mods-panel" class="panel">
   <h2>Mods</h2>
   <div id="mods-list"></div>
@@ -149,14 +162,14 @@
 
 <div id="overlay">
   <h1>VOXELCRAFT</h1>
-  <p class="sub">Open-World Mini-Minecraft &middot; Kreaturen, D&ouml;rfer, Crafting &amp; Waffen</p>
+  <p class="sub">Open-World Mini-Minecraft &middot; Kreaturen, D&ouml;rfer, Crafting, Waffen, Kisten &amp; T&uuml;ren</p>
   <table>
     <tr><td class="k">Maus</td><td class="v">Umsehen</td></tr>
     <tr><td class="k">W A S D</td><td class="v">Bewegen</td></tr>
     <tr><td class="k">Leertaste</td><td class="v">Springen / Schwimmen (Flug: hoch)</td></tr>
     <tr><td class="k">Shift</td><td class="v">Sprinten (Flug: sinken)</td></tr>
     <tr><td class="k">Linksklick</td><td class="v">Abbauen / Angriff / Schie&szlig;en</td></tr>
-    <tr><td class="k">Rechtsklick</td><td class="v">Setzen / Essen / Schie&szlig;en</td></tr>
+    <tr><td class="k">Rechtsklick</td><td class="v">Setzen / Essen / T&uuml;r &ouml;ffnen / Kiste &ouml;ffnen</td></tr>
     <tr><td class="k">1&ndash;9 / Mausrad</td><td class="v">Gegenstand w&auml;hlen</td></tr>
     <tr><td class="k">E</td><td class="v">Inventar &amp; Crafting</td></tr>
     <tr><td class="k">M</td><td class="v">Mods &amp; Einstellungen</td></tr>

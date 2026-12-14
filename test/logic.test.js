@@ -16,7 +16,9 @@ const api = new Function(src + '\n;return {\n' +
   'throwGrenade, updateGrenades, grenades, explode, gameT: () => gameT, hooks,\n' +
   'GOLD_BLOCK, LAMP, WOOL, DIAMOND_ORE, DIAMOND, DIAMOND_SWORD, SNIPER, VEST, APPLE,\n' +
   'MOD_DEFS, tryBreak, itemName, itemKind, damagePlayer, updatePlayer, hurtMob, removeMob, GLASS,\n' +
-  'STONE_BRICK, PUMPKIN, ICE, BOW, ARROW, MG, RPG, ROCKET, SEA, countOf, MOB_PARTS\n};')();
+  'STONE_BRICK, PUMPKIN, ICE, BOW, ARROW, MG, RPG, ROCKET, SEA, countOf, MOB_PARTS,\n' +
+  'CHEST, DOOR, DOOR_OPEN, chests, chestKeyOf, chestPutFromPlayer, chestTakeToPlayer,\n' +
+  'chestGet, chestContentsToPlayer, drops, spawnDrop, updateDrops, dropColor, isSolid, isOpaque, doAction\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -740,6 +742,90 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   })());
   check('Spinne ist braun statt tiefschwarz', api.MOB_PARTS.spider[0].c[0] > 0.25);
 }
+
+/* 50. Kiste & Tuer als Bloecke + Rezepte */
+{
+  check('Kiste definiert', api.itemName(api.CHEST) === 'Kiste');
+  check('Tuer definiert', api.itemName(api.DOOR) === 'Tuer');
+  api.setState('playing');
+  api.mods.creative = false;
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.PLANK, 8);
+  const rc = api.RECIPES.find(r => r.out === api.CHEST);
+  check('Kiste craftbar (8 Bretter)', api.tryCraft(rc) && (api.inv[api.CHEST] || 0) === 1);
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.PLANK, 6);
+  const rd = api.RECIPES.find(r => r.out === api.DOOR);
+  check('Tuer craftbar (6 Bretter)', api.tryCraft(rd) && (api.inv[api.DOOR] || 0) === 1);
+}
+
+/* 51. Tuer offen: passierbar & transparent */
+{
+  check('geschlossene Tuer ist solide', api.isSolid(api.DOOR) === true);
+  check('offene Tuer ist passierbar', api.isSolid(api.DOOR_OPEN) === false);
+  check('offene Tuer ist transparent gerendert', api.isOpaque(api.DOOR_OPEN) === false);
+}
+
+/* 52. Tuer per Rechtsklick oeffnen/schliessen */
+{
+  api.setState('playing');
+  const p = api.player;
+  api.setBlock(20, 45, 21, api.DOOR);
+  p.x = 20.5; p.y = 43.9; p.z = 19.5; p.yaw = Math.PI; p.pitch = 0; p.dead = false;
+  api.hotbar[0] = 0; api.setSel(0);
+  api.doAction(2);
+  check('Rechtsklick oeffnet Tuer', api.getBlock(20, 45, 21) === api.DOOR_OPEN, api.getBlock(20, 45, 21));
+  api.doAction(2);
+  check('Rechtsklick schliesst Tuer', api.getBlock(20, 45, 21) === api.DOOR, api.getBlock(20, 45, 21));
+  api.setBlock(20, 45, 21, api.AIR);
+}
+
+/* 53. Kiste einlagern & entnehmen */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.IRON, 7);
+  check('Einlagern in Kiste', api.chestPutFromPlayer(40, 30, 40, api.IRON) === true);
+  check('Kiste hat Item, Inventar leer', (api.chests['40,30,40'] || [])[0] && api.chests['40,30,40'][0].n === 7 && !api.inv[api.IRON]);
+  check('Entnehmen aus Kiste', api.chestTakeToPlayer(40, 30, 40, 0) === true && api.inv[api.IRON] === 7);
+  api.chestContentsToPlayer(40, 30, 40);
+  check('Kiste danach leer & entfernt', !api.chests['40,30,40']);
+}
+
+/* 54. Mob-Beute faellt als Drop am Boden */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  for (const k in api.inv) delete api.inv[k];
+  const p = api.player;
+  p.x = 80.5; p.y = 45; p.z = 80.5; p.dead = false;
+  api.spawnMob('pig', 90.5, 45, 90.5);
+  const pig = api.mobs[api.mobs.length - 1];
+  api.hurtMob(pig, 100, 0, 0);
+  check('Beute liegt als Drop am Boden (nicht im Inventar)', api.drops.length >= 1 && !api.inv[api.MEAT], api.drops.length);
+  check('Drop enthaelt Fleisch', api.drops.some(d => d.id === api.MEAT && d.n >= 1));
+  api.mobs.length = 0;
+  api.drops.length = 0;
+  api.spawnDrop(api.MEAT, 1, p.x, p.y + 0.5, p.z);
+  api.updateDrops(0.016);
+  check('Drop wird eingesammelt -> ins Inventar', api.drops.length === 0 && (api.inv[api.MEAT] || 0) >= 1);
+  api.drops.length = 0;
+}
+
+/* 55. Drops verschwinden & haben Farben */
+{
+  api.spawnDrop(api.STONE, 1, 80.5, 45, 80.5);
+  const d = api.drops[api.drops.length - 1];
+  d.ttl = 0.01;
+  api.updateDrops(0.05);
+  check('Drop despawnt nach Ablaufzeit', !api.drops.includes(d));
+  const cb = api.dropColor(api.STONE);
+  const ci = api.dropColor(api.SWORD);
+  check('dropColor liefert Farben fuer Bloecke & Items', Array.isArray(cb) && cb.length === 3 && Array.isArray(ci) && ci.length === 3);
+}
+
+console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
 process.exit(failures ? 1 : 0);

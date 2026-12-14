@@ -14,7 +14,10 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 - **Texturen**: alle Block- und Item-Texturen werden prozedural gezeichnet
 - **Bäume & Dörfer**: zufällige Wälder und generierte Dörfer mit Häusern (Wände, Fenster, Türen, Dach)
 - **First-Person**: Maussteuerung (Pointer Lock), Springen, Schwimmen, Sprinten, Fallschaden
-- **Blöcke**: abbauen, setzen, 23 Blocktypen (inkl. Glas, Ziegel, Sandsäcke, Erze, Goldblock, Lampe, Wolle, Steinziegel, Kürbisse, Eis, TNT, Schnee, Bruchstein)
+- **Blöcke**: abbauen, setzen, 26 Blocktypen (inkl. Glas, Ziegel, Sandsäcke, Erze, Goldblock, Lampe, Wolle, Steinziegel, Kürbisse, Eis, TNT, Schnee, Bruchstein, Kiste, Tür)
+- **Kisten**: 9-Slot-Lager, bleibt beim Speichern erhalten (Rechtsklick zum Öffnen)
+- **Türen**: per Rechtsklick öffnen & schließen – passierbar wenn offen, sicher wenn zu
+- **Mob-Beute fällt zu Boden**: Drops fliegen heraus, werden magnetisch angezogen & automatisch eingesammelt
 - **Kreaturen**: Schweine, Kühe, Schafe & Hühner (neutral, droppen Fleisch/Wolle), Zombies (jagen dich nachts), Skelette (schießen aus der Distanz), Spinnen (flink!) und Creeper (zischen & explodieren in deiner Nähe!) – alle mit Augen, Gesichtern und Bein-Laufanimation
 - **Inventar & Items**: 9-Slot-Hotbar, Sammel-Inventar mit Item-Icons („Skins")
 - **Crafting**: Bretter, Stöcke, Schwert, Glas, Ziegel, Sandsäcke, Eisenbarren, Munition, Pistole, Sturmgewehr
@@ -60,7 +63,7 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 9. **Schrotflinte** = 3 Eisen + 1 Gold + 2 Bretter, **Granate** = 1 Eisen + 2 Munition = 2
 10. **Diamanterz** (unter Hoehe 7) → **Diamant** (3 Erz = 1), **Diamantschwert** = 2 Diamant + 1 Stock
 11. **Scharfschützengewehr** = 4 Eisen + 2 Gold + 1 Diamant, **Schutzweste** = 4 Eisen + 2 Wolle
-12. **Goldblock** = 9 Goldbarren (rückcraftbar), **Lampe** = 1 Gold + 1 Glas, **Wolle** = 3 Laub
+12. **Goldblock** = 9 Goldbarren (rückcraftbar), **Lampe** = 1 Gold + 1 Glas, **Wolle** = 3 Laub, **Kiste** = 8 Bretter, **Tür** = 6 Bretter
 13. **Steinziegel** = 2 Stein = 4, **Bogen** = 3 Stöcke + 1 Wolle, **Pfeile** = Stock + Brett = 2
 14. **Maschinengewehr** = 6 Eisen + 2 Gold + 2 Bretter, **Panzerfaust** = 5 Eisen + 2 Gold
 15. **Raketen** = 1 TNT + 2 Eisen = 2 (Panzerfaust-Munition!)
@@ -77,7 +80,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-158 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler.
+176 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler.
 
 ## Technik
 

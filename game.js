@@ -16,6 +16,7 @@ const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, SAND = 4, LOG = 5, LEAVES = 6, WA
 const PLANK = 8, BRICK = 9, GLASS = 10, IRON_ORE = 11, SANDBAG = 12, SNOW = 13, TNT = 14;
 const COBBLE = 15, GOLD_ORE = 16, GOLD_BLOCK = 17, LAMP = 18, WOOL = 19, DIAMOND_ORE = 20;
 const STONE_BRICK = 21, PUMPKIN = 22, ICE = 23;
+const CHEST = 24, DOOR = 25, DOOR_OPEN = 26;
 
 const BLOCKS = {
   [GRASS]:    { name: 'Gras',      tiles: [1, 1, 2, 0, 1, 1],          drop: DIRT },
@@ -41,6 +42,9 @@ const BLOCKS = {
   [STONE_BRICK]:{ name: 'Steinziegel', tiles: [22, 22, 22, 22, 22, 22], drop: STONE_BRICK },
   [PUMPKIN]:  { name: 'Kuerbis',   tiles: [23, 23, 23, 23, 23, 23],    drop: PUMPKIN },
   [ICE]:      { name: 'Eis',       tiles: [24, 24, 24, 24, 24, 24],    drop: ICE },
+  [CHEST]:    { name: 'Kiste',     tiles: [25, 25, 25, 25, 25, 25],    drop: CHEST },
+  [DOOR]:     { name: 'Tuer',      tiles: [26, 26, 26, 26, 26, 26],    drop: DOOR },
+  [DOOR_OPEN]:{ name: 'Tuer (offen)', tiles: [27, 27, 27, 27, 27, 27],  drop: DOOR },
 };
 
 /* ---------- Items (id >= 100) ---------- */
@@ -114,6 +118,8 @@ const RECIPES = [
   { out: MG,    n: 1, in: [[IRON, 6], [GOLD, 2], [PLANK, 2]] },
   { out: RPG,   n: 1, in: [[IRON, 5], [GOLD, 2]] },
   { out: ROCKET, n: 2, in: [[TNT, 1], [IRON, 2]] },
+  { out: CHEST, n: 1, in: [[PLANK, 8]] },
+  { out: DOOR,  n: 1, in: [[PLANK, 6]] },
 ];
 
 /* ---------- Mods ---------- */
@@ -357,8 +363,8 @@ function getBlock(x, y, z) {
   return getChunk(cx, cz).blocks[idx3(x - cx * CHUNK, y, z - cz * CHUNK)];
 }
 
-function isOpaque(id) { return id !== AIR && id !== WATER && id !== GLASS; }
-function isSolid(id) { return id !== AIR && id !== WATER; }
+function isOpaque(id) { return id !== AIR && id !== WATER && id !== GLASS && id !== DOOR_OPEN; }
+function isSolid(id) { return id !== AIR && id !== WATER && id !== DOOR_OPEN; }
 
 function markDirty(cx, cz) {
   const c = chunks.get(ckey(cx, cz));
@@ -394,7 +400,7 @@ function raycastBlocks(ox, oy, oz, dx, dy, dz, maxDist) {
   let nx = 0, ny = 0, nz = 0, t = 0;
   for (let i = 0; i < 512; i++) {
     const id = getBlock(x, y, z);
-    if (isSolid(id)) return { x, y, z, nx, ny, nz, dist: t, id };
+    if (isSolid(id) || id === DOOR_OPEN) return { x, y, z, nx, ny, nz, dist: t, id };
     if (tmx < tmy && tmx < tmz) { x += stepX; t = tmx; tmx += tdx; nx = -stepX; ny = 0; nz = 0; }
     else if (tmy < tmz) { y += stepY; t = tmy; tmy += tdy; nx = 0; ny = -stepY; nz = 0; }
     else { z += stepZ; t = tmz; tmz += tdz; nx = 0; ny = 0; nz = -stepZ; }
@@ -640,7 +646,7 @@ function hurtMob(e, dmg, kx, kz) {
   if (e.hp <= 0) {
     for (const dr of e.t.drops) {
       const n = dr[1] + Math.floor(Math.random() * (dr[2] - dr[1] + 1));
-      if (n > 0) { addItem(dr[0], n); hooks.toast('+ ' + n + 'x ' + itemName(dr[0])); }
+      if (n > 0) spawnDrop(dr[0], n, e.x, e.y + e.h * 0.5, e.z);
     }
     hooks.sfx('mobdie');
     player.kills = (player.kills || 0) + 1;
@@ -648,6 +654,96 @@ function hurtMob(e, dmg, kx, kz) {
   }
   hooks.sfx('mobhit');
   return false;
+}
+
+/* ---------- Drop-Items (Beute am Boden) ---------- */
+let drops = [];
+let TILE_AVG = [];
+const DROP_ITEM_COLORS = {
+  [STICK]: [0.54, 0.42, 0.25], [IRON]: [0.78, 0.78, 0.81], [AMMO]: [0.85, 0.7, 0.23],
+  [PISTOL]: [0.23, 0.25, 0.27], [RIFLE]: [0.23, 0.25, 0.27], [SHOTGUN]: [0.29, 0.2, 0.15],
+  [SWORD]: [0.79, 0.81, 0.84], [MEAT]: [0.85, 0.42, 0.37], [GOLD]: [0.88, 0.71, 0.16],
+  [GRENADE]: [0.24, 0.35, 0.21], [MEDKIT]: [0.91, 0.91, 0.91], [DIAMOND]: [0.3, 0.85, 0.9],
+  [DIAMOND_SWORD]: [0.3, 0.85, 0.9], [SNIPER]: [0.18, 0.2, 0.22], [VEST]: [0.29, 0.36, 0.23],
+  [APPLE]: [0.78, 0.16, 0.16], [BOW]: [0.48, 0.35, 0.2], [ARROW]: [0.54, 0.42, 0.25],
+  [MG]: [0.18, 0.2, 0.22], [RPG]: [0.24, 0.35, 0.21], [ROCKET]: [0.78, 0.16, 0.16],
+};
+function dropColor(id) {
+  if (id < 100 && BLOCKS[id]) return TILE_AVG[BLOCKS[id].tiles[0]] || [0.7, 0.7, 0.7];
+  return DROP_ITEM_COLORS[id] || [0.75, 0.75, 0.75];
+}
+function spawnDrop(id, n, x, y, z) {
+  drops.push({
+    id, n, x, y, z,
+    vx: (Math.random() - 0.5) * 2.4, vy: 3 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 2.4,
+    ttl: 120, phase: Math.random() * Math.PI * 2,
+  });
+}
+
+function updateDrops(dt) {
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    d.ttl -= dt;
+    if (d.ttl <= 0) { drops.splice(i, 1); continue; }
+    d.vy -= GRAVITY * 0.6 * dt;
+    const nx = d.x + d.vx * dt, ny = d.y + d.vy * dt, nz = d.z + d.vz * dt;
+    if (isSolid(getBlock(Math.floor(nx), Math.floor(ny - 0.1), Math.floor(nz)))) {
+      d.vy = 0; d.vx *= 0.6; d.vz *= 0.6;
+    } else {
+      d.x = nx; d.y = ny; d.z = nz;
+    }
+    if (state === 'playing' && !player.dead) {
+      const px = player.x - d.x, py = (player.y + 0.6) - d.y, pz = player.z - d.z;
+      const dist = Math.sqrt(px * px + py * py + pz * pz);
+      if (dist < 2 && dist > 0.01) {
+        d.vx += (px / dist) * 14 * dt;
+        d.vy += (py / dist) * 14 * dt;
+        d.vz += (pz / dist) * 14 * dt;
+      }
+      if (dist < 0.9) {
+        addItem(d.id, d.n);
+        hooks.toast('+ ' + d.n + 'x ' + itemName(d.id));
+        hooks.sfx('pick');
+        drops.splice(i, 1);
+      }
+    }
+  }
+}
+
+/* ---------- Kisten ---------- */
+let chests = {};
+function chestKeyOf(x, y, z) { return x + ',' + y + ',' + z; }
+function chestGet(x, y, z) {
+  const k = chestKeyOf(x, y, z);
+  if (!chests[k]) chests[k] = new Array(9).fill(null);
+  return chests[k];
+}
+function chestPutFromPlayer(x, y, z, invId) {
+  const n = inv[invId] || 0;
+  if (n <= 0) return false;
+  const c = chestGet(x, y, z);
+  for (let i = 0; i < 9; i++) {
+    if (!c[i]) {
+      c[i] = { id: invId, n };
+      addItem(invId, -n);
+      return true;
+    }
+  }
+  return false;
+}
+function chestTakeToPlayer(x, y, z, slot) {
+  const c = chestGet(x, y, z);
+  if (!c[slot]) return false;
+  addItem(c[slot].id, c[slot].n);
+  c[slot] = null;
+  return true;
+}
+function chestContentsToPlayer(x, y, z) {
+  const c = chestGet(x, y, z);
+  for (let i = 0; i < 9; i++) {
+    if (c[i]) { addItem(c[i].id, c[i].n); c[i] = null; }
+  }
+  delete chests[chestKeyOf(x, y, z)];
 }
 
 function sunHeight() {
@@ -944,6 +1040,7 @@ function tryBreak() {
   if (!hit || hit.y <= 0) return;
   const id = hit.id;
   setBlock(hit.x, hit.y, hit.z, AIR);
+  if (id === CHEST) chestContentsToPlayer(hit.x, hit.y, hit.z);
   if (!mods.creative && BLOCKS[id] && BLOCKS[id].drop) {
     if (id === LEAVES && Math.random() < 0.15) {
       addItem(APPLE, 1);
@@ -1017,9 +1114,14 @@ function saveAll() {
       inv, hotbar, sel, mods, settings, hp: player.hp,
       px: player.x, py: player.y, pz: player.z, yaw: player.yaw, pitch: player.pitch,
     }));
+    localStorage.setItem(SAVE_KEY + '_chests', JSON.stringify(chests));
   } catch (err) {}
 }
 function loadAll() {
+  try {
+    const ch = JSON.parse(localStorage.getItem(SAVE_KEY + '_chests') || 'null');
+    if (ch && typeof ch === 'object') chests = ch;
+  } catch (err) {}
   try {
     const e = JSON.parse(localStorage.getItem(SAVE_KEY + '_edits') || 'null');
     if (e && typeof e === 'object') edits = e;
@@ -1072,7 +1174,7 @@ let ATLAS = null;
 let texAtlas = null;
 let progV, progL, progM, locV, locL, locM;
 let cubeVAO, cubeCount, hlVAO, tracerVAO, tracerBuf;
-let overlay, clickMsg, loadingEl, invPanel, modsPanel, deathScreen;
+let overlay, clickMsg, loadingEl, invPanel, modsPanel, chestPanel, deathScreen;
 let hotbarEl, healthEl, ammoEl, infoEl, toastEl, waterEl, crossEl;
 let mouseBtn = -1, actT = 0, toastT = 0, hitT = 0, saveT = 6;
 let last = 0, fps = 0, fpsC = 0, fpsT = 0, infoT = 0;
@@ -1182,6 +1284,18 @@ function makeAtlas() {
     n = rnd(24, x, y) * 8 - 4;
     const iceShine = (x + y === 9 || x + y === 10) ? 30 : 0;
     put(24, x, y, 160 + n + iceShine, 205 + n + iceShine, 240 + n + iceShine, 220);
+    n = rnd(25, x, y) * 10 - 5;
+    const chFrame = (x < 2 || x > 13 || y < 2 || y > 13) ? -22 : 0;
+    put(25, x, y, 150 + n + chFrame, 108 + n * 0.7 + chFrame, 62 + n * 0.5 + chFrame);
+    if (x >= 7 && x <= 8 && y >= 7 && y <= 9) put(25, x, y, 190, 190, 196);
+    n = rnd(26, x, y) * 10 - 5;
+    const dPanel = (x === 0 || x === 15 || (x === 7 && (y < 6 || y > 9)) || y === 5 || y === 10) ? -20 : 0;
+    put(26, x, y, 168 + n + dPanel, 122 + n * 0.7 + dPanel, 72 + n * 0.5 + dPanel);
+    if (x >= 12 && x <= 13 && y >= 7 && y <= 8) put(26, x, y, 210, 210, 215);
+    const dEdge = (x === 0 || x === 15);
+    if (dEdge) put(27, x, y, 168, 122, 72, 255);
+    else if (y === 0 || y === 15) put(27, x, y, 150, 108, 62, 255);
+    else put(27, x, y, 0, 0, 0, 0);
   }
   g.putImageData(img, 0, 0);
   return cv;
@@ -1456,7 +1570,7 @@ function buildMesh(c) {
   for (let y = 0; y < HEIGHT; y++) for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
     const id = blocks[idx3(lx, y, lz)];
     if (id === AIR) continue;
-    const trans = (id === WATER || id === GLASS);
+    const trans = (id === WATER || id === GLASS || id === DOOR_OPEN);
     const B = trans ? T : O;
     const tiles = BLOCKS[id].tiles;
     for (let f = 0; f < 6; f++) {
@@ -1503,6 +1617,20 @@ function initGL() {
   locM = uni(progM, ['uProj', 'uView', 'uMat', 'uColor', 'uDay']);
 
   ATLAS = makeAtlas();
+  try {
+    const actx2 = ATLAS.getContext('2d');
+    const aimg = actx2.getImageData(0, 0, ATLAS.width, ATLAS.height).data;
+    for (let t = 0; t < COLS * ROWS; t++) {
+      let r = 0, g2 = 0, b2 = 0, c2 = 0;
+      const ox = (t % COLS) * TILE, oy = Math.floor(t / COLS) * TILE;
+      for (let yy = 0; yy < TILE; yy++) for (let xx = 0; xx < TILE; xx++) {
+        const pi = ((oy + yy) * ATLAS.width + (ox + xx)) * 4;
+        if (aimg[pi + 3] < 40) continue;
+        r += aimg[pi]; g2 += aimg[pi + 1]; b2 += aimg[pi + 2]; c2++;
+      }
+      TILE_AVG[t] = c2 ? [r / c2 / 255, g2 / c2 / 255, b2 / c2 / 255] : [0.7, 0.7, 0.7];
+    }
+  } catch (err) {}
   texAtlas = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texAtlas);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -1679,6 +1807,14 @@ function render() {
       gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
     }
   }
+  for (const d of drops) {
+    const bob = Math.sin(gameT * 3 + d.phase) * 0.06;
+    const col = dropColor(d.id);
+    gl.uniform3f(locM.uColor, col[0], col[1], col[2]);
+    const M = mMul(mMul(mTrans(d.x, d.y + 0.18 + bob, d.z), mRotY(gameT * 1.5 + d.phase)), mScale(0.24, 0.24, 0.24));
+    gl.uniformMatrix4fv(locM.uMat, false, M);
+    gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
+  }
   gl.bindVertexArray(null);
 }
 
@@ -1777,6 +1913,8 @@ function sfx(name) {
     case 'shotgun': mk('sawtooth', 180, 40, 0.3, 0.4); mk('square', 90, 30, 0.35, 0.3); break;
     case 'throw': mk('sine', 500, 200, 0.15, 0.12); break;
     case 'fuse': mk('sawtooth', 900, 1400, 0.5, 0.08); break;
+    case 'pick': mk('sine', 660, 880, 0.08, 0.14); break;
+    case 'door': mk('square', 140, 90, 0.12, 0.18); break;
     case 'rpg': mk('sawtooth', 220, 60, 0.35, 0.4); mk('square', 110, 40, 0.3, 0.3); break;
   }
 }
@@ -1962,10 +2100,70 @@ function setState(s) {
   clickMsg.style.display = s === 'menu' ? '' : 'none';
   invPanel.style.display = s === 'inv' ? 'flex' : 'none';
   modsPanel.style.display = s === 'mods' ? 'flex' : 'none';
+  chestPanel.style.display = s === 'chest' ? 'flex' : 'none';
   deathScreen.style.display = s === 'dead' ? 'flex' : 'none';
   if (s === 'inv') refreshInv();
   if (s === 'mods') refreshMods();
+  if (s === 'chest') refreshChest();
   if (s === 'playing') refreshHotbar();
+}
+
+/* ---------- Kisten-UI ---------- */
+let chestKey = null;
+function openChestUI(x, y, z) {
+  chestKey = chestKeyOf(x, y, z);
+  chestGet(x, y, z);
+  setState('chest');
+  document.exitPointerLock();
+}
+function refreshChest() {
+  if (!chestKey) return;
+  const c = chests[chestKey];
+  const grid = document.getElementById('chest-grid');
+  grid.innerHTML = '';
+  for (let i = 0; i < 9; i++) {
+    const div = document.createElement('div');
+    div.className = 'inv-item';
+    if (c[i]) {
+      const cv = document.createElement('canvas');
+      cv.width = 32; cv.height = 32;
+      drawSlotIcon(cv.getContext('2d'), c[i].id);
+      const cnt = document.createElement('span');
+      cnt.className = 'cnt'; cnt.textContent = c[i].n;
+      div.appendChild(cv); div.appendChild(cnt);
+      div.title = itemName(c[i].id);
+      const p = chestKey.split(',');
+      div.addEventListener('click', () => {
+        chestTakeToPlayer(+p[0], +p[1], +p[2], i);
+        hooks.sfx('pick');
+        refreshChest(); refreshHotbar(); saveAll();
+      });
+    }
+    grid.appendChild(div);
+  }
+  const invGrid = document.getElementById('chest-inv');
+  invGrid.innerHTML = '';
+  const ids = Object.keys(inv).map(Number).filter(id => inv[id] > 0);
+  ids.sort((a, b) => a - b);
+  for (const id of ids) {
+    const div = document.createElement('div');
+    div.className = 'inv-item';
+    const cv = document.createElement('canvas');
+    cv.width = 32; cv.height = 32;
+    drawSlotIcon(cv.getContext('2d'), id);
+    const cnt = document.createElement('span');
+    cnt.className = 'cnt'; cnt.textContent = inv[id];
+    div.appendChild(cv); div.appendChild(cnt);
+    div.title = itemName(id);
+    const p = chestKey.split(',');
+    div.addEventListener('click', () => {
+      chestPutFromPlayer(+p[0], +p[1], +p[2], id);
+      hooks.sfx('place');
+      refreshChest(); refreshHotbar(); saveAll();
+    });
+    invGrid.appendChild(div);
+  }
+  if (ids.length === 0) invGrid.innerHTML = '<i style="color:#667">Inventar leer.</i>';
 }
 
 function lock() {
@@ -1997,6 +2195,11 @@ function doAction(btn) {
     meleeAttack(2, 2.2);
     tryBreak();
   } else if (btn === 2) {
+    const eye = eyePos(), dir = playerDir();
+    const hit = raycastBlocks(eye[0], eye[1], eye[2], dir[0], dir[1], dir[2], REACH);
+    if (hit && hit.id === DOOR) { setBlock(hit.x, hit.y, hit.z, DOOR_OPEN); hooks.sfx('door'); return; }
+    if (hit && hit.id === DOOR_OPEN) { setBlock(hit.x, hit.y, hit.z, DOOR); hooks.sfx('door'); return; }
+    if (hit && hit.id === CHEST) { openChestUI(hit.x, hit.y, hit.z); return; }
     if (item && itemKind(item) === 'gun') { shootGun(item); return; }
     if (item && itemKind(item) === 'throw') { throwGrenade(); return; }
     if (item && itemKind(item) === 'food') { eat(); return; }
@@ -2039,11 +2242,13 @@ function initInput() {
     } else if (e.code === 'KeyM') {
       if (state === 'playing') { setState('mods'); document.exitPointerLock(); }
       else if (state === 'mods') closePanels();
+    } else if (e.code === 'KeyE' && state === 'chest') {
+      closePanels();
     } else if (e.code === 'KeyF' && state === 'playing') {
       mods.fly = !mods.fly;
       toast('Flugmodus: ' + (mods.fly ? 'an' : 'aus'));
       saveAll();
-    } else if (e.code === 'Escape' && (state === 'inv' || state === 'mods')) {
+    } else if (e.code === 'Escape' && (state === 'inv' || state === 'mods' || state === 'chest')) {
       closePanels();
     } else if (state === 'playing' && e.code.startsWith('Digit')) {
       const d = +e.code.slice(5);
@@ -2140,6 +2345,7 @@ function loop(ts) {
   updateSpawns(dt);
   updateDespawn();
   updateGrenades(dt);
+  updateDrops(dt);
   for (let i = mobs.length - 1; i >= 0; i--) {
     if (!updateMob(mobs[i], dt)) mobs.splice(i, 1);
   }
@@ -2198,6 +2404,7 @@ function boot() {
   loadingEl = document.getElementById('loading');
   invPanel = document.getElementById('inv-panel');
   modsPanel = document.getElementById('mods-panel');
+  chestPanel = document.getElementById('chest-panel');
   deathScreen = document.getElementById('death-screen');
   hotbarEl = document.getElementById('hotbar');
   healthEl = document.getElementById('health');
