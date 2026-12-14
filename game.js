@@ -9,7 +9,7 @@ const CHUNK = 16, HEIGHT = 64, SEA = 22, REGION = 64;
 const RENDER_DIST = 4, UNLOAD_DIST = 6;
 const GRAVITY = 26, JUMP_V = 8.6, WALK = 4.5, SPRINT = 7.0, REACH = 6;
 const SEED = 20240117;
-const DAY_LEN = 300;
+const DAY_LEN = 600;
 
 /* ---------- Blöcke ---------- */
 const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, SAND = 4, LOG = 5, LEAVES = 6, WATER = 7;
@@ -84,7 +84,7 @@ const hooks = {
 let state = 'loading';
 let underwater = false;
 let gameT = 0;
-let dayT = 0.3;
+let dayT = 0.25;
 
 /* ---------- Zufall / Noise ---------- */
 function hash2(x, z) {
@@ -517,12 +517,14 @@ function hurtMob(e, dmg, kx, kz) {
   return false;
 }
 
+function sunHeight() {
+  return (dayT < 0.7) ? Math.sin((dayT / 0.7) * Math.PI) : -Math.sin(((dayT - 0.7) / 0.3) * Math.PI);
+}
 function daylight() {
   if (mods.alwaysDay) return 1;
-  const s = Math.sin(dayT * Math.PI * 2);
-  return Math.max(0.22, Math.min(1, 0.55 + s * 0.65));
+  return Math.max(0.42, Math.min(1, 0.5 + sunHeight() * 0.9));
 }
-function isNight() { return !mods.alwaysDay && Math.sin(dayT * Math.PI * 2) < -0.15; }
+function isNight() { return !mods.alwaysDay && sunHeight() < -0.1; }
 
 function updateMob(e, dt) {
   e.hurtT = Math.max(0, e.hurtT - dt);
@@ -711,8 +713,12 @@ function primaryAction() {
 }
 
 /* ---------- Tag/Nacht ---------- */
+let wasNight = false;
 function updateDayNight(dt) {
   if (!mods.alwaysDay) dayT = (dayT + dt / DAY_LEN) % 1;
+  const n = isNight();
+  if (n && !wasNight) hooks.toast('Nacht bricht herein - Zombies kommen! (Mods: Immer Tag)');
+  wasNight = n;
 }
 
 /* ---------- Speichern / Laden ---------- */
@@ -1163,7 +1169,7 @@ function resize() {
 function render() {
   resize();
   const light = daylight();
-  const dayMix = (light - 0.22) / 0.78;
+  const dayMix = (light - 0.42) / 0.58;
   const sky = [0.02 + 0.61 * dayMix, 0.03 + 0.79 * dayMix, 0.08 + 0.87 * dayMix];
   let fogC = sky, fogNear = RENDER_DIST * 16 * 0.55, fogFar = RENDER_DIST * 16 - 6;
   if (underwater) { fogC = [0.05, 0.18, 0.42]; fogNear = 2; fogFar = 20; }
