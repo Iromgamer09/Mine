@@ -256,7 +256,7 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
 {
   for (let i = 0; i < 1000; i++) { /* dayT via daylight pruefen */ }
   const d = api.daylight();
-  check('daylight() in [0.22, 1]', d >= 0.22 && d <= 1, d);
+  check('daylight() in [0.42, 1]', d >= 0.42 && d <= 1, d);
 }
 
 /* 17. RayBox */
