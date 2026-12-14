@@ -13,7 +13,7 @@ const DAY_LEN = 600;
 
 /* ---------- Blöcke ---------- */
 const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, SAND = 4, LOG = 5, LEAVES = 6, WATER = 7;
-const PLANK = 8, BRICK = 9, GLASS = 10, IRON_ORE = 11, SANDBAG = 12;
+const PLANK = 8, BRICK = 9, GLASS = 10, IRON_ORE = 11, SANDBAG = 12, SNOW = 13, TNT = 14;
 
 const BLOCKS = {
   [GRASS]:    { name: 'Gras',      tiles: [1, 1, 2, 0, 1, 1],          drop: DIRT },
@@ -28,6 +28,8 @@ const BLOCKS = {
   [GLASS]:    { name: 'Glas',      tiles: [11, 11, 11, 11, 11, 11],    drop: GLASS },
   [IRON_ORE]: { name: 'Eisenerz',  tiles: [12, 12, 12, 12, 12, 12],    drop: IRON_ORE },
   [SANDBAG]:  { name: 'Sandsaecke',tiles: [13, 13, 13, 13, 13, 13],    drop: SANDBAG },
+  [SNOW]:     { name: 'Schnee',    tiles: [15, 15, 15, 15, 15, 15],    drop: SNOW },
+  [TNT]:      { name: 'TNT',       tiles: [14, 14, 14, 14, 14, 14],    drop: TNT },
 };
 
 /* ---------- Items (id >= 100) ---------- */
@@ -64,12 +66,13 @@ const RECIPES = [
   { out: AMMO,  n: 8, in: [[IRON, 1]] },
   { out: PISTOL, n: 1, in: [[IRON, 2], [PLANK, 1], [STICK, 1]] },
   { out: RIFLE,  n: 1, in: [[IRON, 4], [PLANK, 2], [STICK, 2]] },
+  { out: TNT,   n: 1, in: [[SAND, 2], [AMMO, 2]] },
 ];
 
 /* ---------- Mods ---------- */
 const MOD_DEFS = [
   { key: 'fly',       name: 'Flugmodus',    desc: 'Leertaste hoch, Shift runter (auch Taste F)' },
-  { key: 'creative',  name: 'Kreativmodus', desc: 'Unendliche Bloecke, kein Schaden' },
+  { key: 'creative',  name: 'Kreativmodus', desc: 'Unendliche Ressourcen, kein Schaden' },
   { key: 'noZombies', name: 'Zombies aus',  desc: 'Keine feindlichen Kreaturen' },
   { key: 'alwaysDay', name: 'Immer Tag',    desc: 'Tag/Nacht-Zyklus anhalten' },
 ];
@@ -232,7 +235,7 @@ function genChunk(cx, cz) {
     for (let y = 0; y < HEIGHT; y++) {
       let id = AIR;
       if (y <= h) {
-        if (y === h) id = beach ? SAND : GRASS;
+        if (y === h) id = beach ? SAND : (h >= 40 ? SNOW : GRASS);
         else if (y > h - 4) id = beach ? SAND : DIRT;
         else id = (y < 14 && hash2(wx * 7 + y * 131, wz * 13 - y * 17) < 0.06) ? IRON_ORE : STONE;
       } else if (y <= SEA) id = WATER;
@@ -448,7 +451,7 @@ function addItem(id, n) {
   if (inv[id] <= 0) delete inv[id];
 }
 function takeItem(id, n) {
-  if (mods.creative && id < 100) return true;
+  if (mods.creative) return true;
   if ((inv[id] || 0) < n) return false;
   addItem(id, -n);
   return true;
@@ -565,8 +568,15 @@ function updateMob(e, dt) {
   if (e.hitWall && e.onGround && (mvx !== 0 || mvz !== 0)) e.vy = 8;
   if (e.y < -20) e.hp = 0;
   if (chase && pdist < 1.7 && e.atkCd <= 0) {
-    e.atkCd = 1.2;
-    damagePlayer(e.t.dmg, 'zombie');
+    const eo = [e.x, e.y + e.h * 0.8, e.z];
+    const pe = [player.x, player.y + player.eye, player.z];
+    const hitLOS = raycastBlocks(eo[0], eo[1], eo[2], pe[0] - eo[0], pe[1] - eo[1], pe[2] - eo[2], pdist);
+    if (!hitLOS || hitLOS.dist > pdist - 0.6) {
+      e.atkCd = 1.2;
+      damagePlayer(e.t.dmg, 'zombie');
+    } else {
+      e.atkCd = 0.3;
+    }
   }
   return e.hp > 0;
 }
@@ -593,6 +603,48 @@ function updateDespawn() {
   for (let i = mobs.length - 1; i >= 0; i--) {
     const e = mobs[i];
     if (Math.hypot(e.x - player.x, e.z - player.z) > 70) mobs.splice(i, 1);
+  }
+}
+
+function removeMob(e) {
+  const i = mobs.indexOf(e);
+  if (i !== -1) mobs.splice(i, 1);
+}
+
+function explode(bx, by, bz) {
+  hooks.sfx('boom');
+  const R = 3.2;
+  const queue = [[bx, by, bz]];
+  let bursts = 0;
+  while (queue.length && bursts < 10) {
+    bursts++;
+    const c = queue.shift();
+    for (let x = Math.floor(c[0] - R); x <= Math.floor(c[0] + R); x++) {
+      for (let y = Math.max(1, Math.floor(c[1] - R)); y <= Math.min(HEIGHT - 1, Math.floor(c[1] + R)); y++) {
+        for (let z = Math.floor(c[2] - R); z <= Math.floor(c[2] + R); z++) {
+          const dx = x + 0.5 - c[0], dy = y + 0.5 - c[1], dz = z + 0.5 - c[2];
+          if (dx * dx + dy * dy + dz * dz > R * R) continue;
+          const id = getBlock(x, y, z);
+          if (id === AIR || id === WATER) continue;
+          if (id === TNT) queue.push([x + 0.5, y + 0.5, z + 0.5]);
+          setBlock(x, y, z, AIR);
+        }
+      }
+    }
+  }
+  const pd = Math.hypot(player.x - bx, (player.y + 0.9) - by, player.z - bz);
+  if (pd < R + 2.5) {
+    damagePlayer(Math.round((1 - pd / (R + 2.5)) * 16), 'explosion');
+    player.vy += 6;
+    player.vx += (player.x - bx) / (pd || 1) * 8;
+    player.vz += (player.z - bz) / (pd || 1) * 8;
+  }
+  for (let i = mobs.length - 1; i >= 0; i--) {
+    const e = mobs[i];
+    const md = Math.hypot(e.x - bx, (e.y + e.h * 0.5) - by, e.z - bz);
+    if (md < R + 2.5) {
+      if (hurtMob(e, Math.round((1 - md / (R + 2.5)) * 16), (e.x - bx) / (md || 1), (e.z - bz) / (md || 1))) mobs.splice(i, 1);
+    }
   }
 }
 
@@ -640,11 +692,12 @@ function shootGun(item) {
   if (mb) {
     const e = mb.e;
     const l = Math.hypot(d[0], d[2]) || 1;
-    if (hurtMob(e, ITEMS[item].dmg, d[0] / l, d[2] / l)) mobs.splice(mobs.indexOf(e), 1);
+    if (hurtMob(e, ITEMS[item].dmg, d[0] / l, d[2] / l)) removeMob(e);
     end = [o[0] + d[0] * mb.t, o[1] + d[1] * mb.t, o[2] + d[2] * mb.t];
     hooks.hitmark();
   } else if (bl) {
     end = [o[0] + d[0] * bl.dist, o[1] + d[1] * bl.dist, o[2] + d[2] * bl.dist];
+    if (bl.id === TNT) explode(bl.x, bl.y, bl.z);
   } else {
     end = [o[0] + d[0] * 80, o[1] + d[1] * 80, o[2] + d[2] * 80];
   }
@@ -660,7 +713,7 @@ function meleeAttack(dmg, range) {
   if (mb) {
     const e = mb.e;
     const l = Math.hypot(d[0], d[2]) || 1;
-    if (hurtMob(e, dmg, d[0] / l, d[2] / l)) mobs.splice(mobs.indexOf(e), 1);
+    if (hurtMob(e, dmg, d[0] / l, d[2] / l)) removeMob(e);
     hooks.hitmark();
     return true;
   }
@@ -691,6 +744,11 @@ function tryPlace() {
   if (tx + 1 > player.x - player.w && tx < player.x + player.w &&
       ty + 1 > player.y && ty < player.y + player.h &&
       tz + 1 > player.z - player.w && tz < player.z + player.w) return;
+  for (const e of mobs) {
+    if (tx + 1 > e.x - e.w && tx < e.x + e.w &&
+        ty + 1 > e.y && ty < e.y + e.h &&
+        tz + 1 > e.z - e.w && tz < e.z + e.w) return;
+  }
   if (!takeItem(item, 1)) { hooks.toast('Nicht mehr da: ' + itemName(item)); return; }
   setBlock(tx, ty, tz, item);
   hooks.sfx('place');
@@ -859,6 +917,11 @@ function makeAtlas() {
     put(13, x, y, 118 + n, 116 + n, 74 + n);
     if (y === 5 || y === 10) put(13, x, y, 90, 88, 56);
     if (y === 0 || y === 15 || x === 0 || x === 15) put(13, x, y, 100, 98, 62);
+    n = rnd(14, x, y) * 14 - 7;
+    if (y >= 6 && y <= 9) put(14, x, y, 238, 232, 218);
+    else put(14, x, y, 172 + n, 42 + n * 0.4, 32 + n * 0.3);
+    n = rnd(15, x, y) * 10 - 5;
+    put(15, x, y, 238 + n, 242 + n, 250);
   }
   g.putImageData(img, 0, 0);
   return cv;
@@ -1366,6 +1429,7 @@ function sfx(name) {
     case 'mobdie': mk('sawtooth', 200, 50, 0.25, 0.25); break;
     case 'land': mk('square', 90, 55, 0.07, 0.15); break;
     case 'zombie': mk('sawtooth', 85, 60, 0.4, 0.12); break;
+    case 'boom': mk('sawtooth', 120, 25, 0.5, 0.45); mk('square', 70, 20, 0.6, 0.3); break;
   }
 }
 
@@ -1607,7 +1671,7 @@ function initInput() {
     }
   });
   document.getElementById('btn-military').addEventListener('click', () => {
-    addItem(PISTOL, 1); addItem(RIFLE, 1); addItem(AMMO, 64);
+    addItem(PISTOL, 1); addItem(RIFLE, 1); addItem(AMMO, 64); addItem(TNT, 8);
     if (hotbar.indexOf(PISTOL) === -1) hotbar[7] = PISTOL;
     if (hotbar.indexOf(RIFLE) === -1) hotbar[8] = RIFLE;
     refreshHotbar(); refreshMods(); saveAll();

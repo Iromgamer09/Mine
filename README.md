@@ -14,12 +14,14 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 - **Texturen**: alle Block- und Item-Texturen werden prozedural gezeichnet
 - **Bäume & Dörfer**: zufällige Wälder und generierte Dörfer mit Häusern (Wände, Fenster, Türen, Dach)
 - **First-Person**: Maussteuerung (Pointer Lock), Springen, Schwimmen, Sprinten, Fallschaden
-- **Blöcke**: abbauen, setzen, 13 Blocktypen (inkl. Glas, Ziegel, Sandsäcke, Eisenerz)
+- **Blöcke**: abbauen, setzen, 14 Blocktypen (inkl. Glas, Ziegel, Sandsäcke, Eisenerz, TNT, Schnee)
 - **Kreaturen**: Schweine (neutral, droppen Fleisch) und Zombies (feindlich, jagen dich nachts)
 - **Inventar & Items**: 9-Slot-Hotbar, Sammel-Inventar mit Item-Icons („Skins")
 - **Crafting**: Bretter, Stöcke, Schwert, Glas, Ziegel, Sandsäcke, Eisenbarren, Munition, Pistole, Sturmgewehr
 - **Waffen & Militär**: Schwert (Nahkampf), Pistole & Sturmgewehr (mit Munition, Streuung, Tracern), Sandsäcke als Verteidigungsblock – Ausrüstung gibt's im Mods-Menü
 - **Mods-Menü** (Taste `M`): Flugmodus, Kreativmodus, Zombies aus, Immer Tag + Militär-Loadout
+- **TNT**: craftbar, explodiert mit Kettenreaktion, Schaden & Rückstoß – per Schuss zündbar
+- **Schneegipfel**: hohe Berge sind mit Schnee bedeckt
 - **Tag/Nacht-Zyklus** mit Sonnenlicht und Nachthimmel
 - **Gesundheit** mit Herzen, Regeneration, Todesbildschirm & Respawn
 - **Soundeffekte** (WebAudio, prozedural)
@@ -49,7 +51,9 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 4. **Eisenerz** abbauen (unter Hoehe 14 (tief im Stein)) → **Eisenbarren** (3 Erz = 1)
 5. **Munition** = 1 Barren = 8 Schuss
 6. **Pistole** = 2 Eisen + 1 Brett + 1 Stock, **Sturmgewehr** = 4 Eisen + 2 Bretter + 2 Stöcke
-7. Tipp: **Sandsäcke** (4 Sand = 2) bauen Schutzwall gegen Zombies
+7. **TNT** = 2 Sand + 2 Munition
+8. Tipp: **Sandsäcke** (4 Sand = 2) bauen Schutzwall gegen Zombies
+9. Tipp: Auf **TNT schießen** zündet es sofort – Kettenreaktionen möglich!
 
 ## Tests
 
@@ -59,7 +63,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-53 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer), Physik/Kollision, Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition, Nahkampf, Mob-KI, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht.
+63 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee), Physik/Kollision, Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition, Nahkampf, Mob-KI (inkl. Sichtlinien-Check), Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen.
 
 ## Technik
 

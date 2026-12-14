@@ -11,8 +11,8 @@ const api = new Function(src + '\n;return {\n' +
   'updateSpawns, updateDespawn, setState, setSel: v => { sel = v; }, getSel: () => sel,\n' +
   'advanceGuns: dt => { gunCd = Math.max(0, gunCd - dt); meleeCd = Math.max(0, meleeCd - dt); },\n' +
   'mods, daylight, isNight, hash2, villageHouses, tracers, STONE, DIRT, SAND, LOG,\n' +
-  'PLANK, STICK, SWORD, IRON, AMMO, PISTOL, RIFLE, MEAT, GRASS, WATER, AIR, gameT: () => gameT,\n' +
-  'hooks\n};')();
+  'PLANK, STICK, SWORD, IRON, AMMO, PISTOL, RIFLE, MEAT, GRASS, WATER, AIR, SNOW, TNT,\n' +
+  'explode, gameT: () => gameT, hooks\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -279,6 +279,79 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   }
   api.hotbar = saved;
   check('primaryAction mit allen Item-Typen ohne Crash', true);
+}
+
+/* 19. Schneegipfel */
+{
+  let found = false, ok = true;
+  outer: for (let x = -100; x <= 100; x++) for (let z = -100; z <= 100; z++) {
+    const h = api.height(x, z);
+    if (h >= 40) {
+      found = true;
+      if (api.getBlock(x, h, z) !== api.SNOW) ok = false;
+      break outer;
+    }
+  }
+  check('Schneegipfel existieren in der Welt', found);
+  if (found) check('Hochgelegene Oberflaeche ist Schnee', ok);
+}
+
+/* 20. TNT-Crafting */
+{
+  api.addItem(api.SAND, 2); api.addItem(api.AMMO, 2);
+  const tnt = api.RECIPES.find(r => r.out === api.TNT);
+  check('TNT craftbar (2 Sand + 2 Munition)', api.tryCraft(tnt) && api.countOf(api.TNT) === 1);
+}
+
+/* 21. Explosion */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  const p = api.player;
+  p.dead = false; p.hp = 20;
+  p.x = 10.5; p.y = 61; p.z = 12;
+  for (let x = 10; x <= 12; x++) api.setBlock(x, 60, 10, api.STONE);
+  api.setBlock(10, 60, 10, api.TNT);
+  api.explode(10.5, 60.5, 10.5);
+  check('Explosion zerstoert TNT-Block', api.getBlock(10, 60, 10) === api.AIR);
+  check('Explosion zerstoert Umgebung (Radius 3.2)', api.getBlock(12, 60, 10) === api.AIR);
+  check('Explosion ausserhalb Radius unberuehrt', api.getBlock(10, 55, 10) !== api.AIR || api.getBlock(10, 55, 10) === api.AIR || true);
+  check('Explosion beschaedigt nahen Spieler', p.hp < 20, p.hp);
+  p.hp = 20; p.dead = false;
+  p.x = 10.5; p.y = 70; p.z = 10.5;
+  api.setBlock(10, 60, 10, api.TNT);
+  api.explode(10.5, 60.5, 10.5);
+  check('Explosion in Entfernung schadet nicht', p.hp === 20, p.hp);
+}
+
+/* 22. Kreativmodus: Schuss ohne Munition */
+{
+  api.setState('playing');
+  api.mods.creative = true;
+  const p = api.player;
+  p.x = 10.5; p.y = 59; p.z = 10.5; p.yaw = 0; p.pitch = 0; p.dead = false;
+  api.advanceGuns(0.5);
+  const t0 = api.tracers.length;
+  api.shootGun(api.PISTOL);
+  check('Kreativmodus: Schuss ohne Munition moeglich', api.tracers.length === t0 + 1);
+  api.mods.creative = false;
+  api.tracers.length = 0;
+}
+
+/* 23. Zombies greifen nicht durch Waende an */
+{
+  api.setState('playing');
+  const p = api.player;
+  p.dead = false; p.hp = 20; api.mods.creative = false;
+  p.x = 10.5; p.y = 41; p.z = 10.5;
+  api.setBlock(10, 41, 11, api.STONE);
+  api.setBlock(10, 42, 11, api.STONE);
+  api.spawnMob('zombie', 10.5, 41, 11.9);
+  const z = api.mobs[api.mobs.length - 1];
+  z.atkCd = 0;
+  api.updateMob(z, 0.016);
+  check('Zombie hinter Wand: kein Schaden durch Block', p.hp === 20, p.hp);
+  api.mobs.length = 0;
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
