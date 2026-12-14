@@ -6,7 +6,7 @@
 
 /* ---------- Konstanten ---------- */
 const CHUNK = 16, HEIGHT = 64, SEA = 22, REGION = 64;
-const RENDER_DIST = 4, UNLOAD_DIST = 6;
+const RENDER_DIST = 4;
 const GRAVITY = 26, JUMP_V = 8.6, WALK = 4.5, SPRINT = 7.0, REACH = 6;
 const SEED = 20240117;
 const DAY_LEN = 600;
@@ -74,6 +74,7 @@ const MOD_DEFS = [
   { key: 'alwaysDay', name: 'Immer Tag',    desc: 'Tag/Nacht-Zyklus anhalten' },
 ];
 let mods = { fly: false, creative: false, noZombies: false, alwaysDay: false };
+let settings = { fov: 75, sens: 1.0, sound: true, dist: 4 };
 
 /* ---------- Hooks (vom UI-Teil gesetzt) ---------- */
 const hooks = {
@@ -729,7 +730,7 @@ function saveEdits() {
 function saveAll() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      inv, hotbar, sel, mods, hp: player.hp,
+      inv, hotbar, sel, mods, settings, hp: player.hp,
       px: player.x, py: player.y, pz: player.z, yaw: player.yaw, pitch: player.pitch,
     }));
   } catch (err) {}
@@ -745,6 +746,12 @@ function loadAll() {
       if (typeof s.sel === 'number') sel = Math.max(0, Math.min(8, s.sel | 0));
       if (s.mods && typeof s.mods === 'object') {
         for (const d of MOD_DEFS) if (typeof s.mods[d.key] === 'boolean') mods[d.key] = s.mods[d.key];
+      }
+      if (s.settings && typeof s.settings === 'object') {
+        if (typeof s.settings.fov === 'number') settings.fov = Math.max(60, Math.min(110, s.settings.fov));
+        if (typeof s.settings.sens === 'number') settings.sens = Math.max(0.3, Math.min(3, s.settings.sens));
+        if (typeof s.settings.sound === 'boolean') settings.sound = s.settings.sound;
+        if (typeof s.settings.dist === 'number') settings.dist = Math.max(2, Math.min(6, s.settings.dist | 0));
       }
       if (typeof s.hp === 'number' && s.hp > 0) player.hp = Math.min(player.maxHp, s.hp);
       if (typeof s.px === 'number') {
@@ -1138,14 +1145,14 @@ function initGL() {
 function updateChunks() {
   const pcx = Math.floor(player.x / CHUNK), pcz = Math.floor(player.z / CHUNK);
   for (const [k, c] of chunks) {
-    if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > UNLOAD_DIST) {
+    if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > settings.dist + 2) {
       freeChunkMesh(c);
       chunks.delete(k);
     }
   }
   let built = 0;
   const budget = state === 'playing' ? 2 : 6;
-  for (let ring = 0; ring <= RENDER_DIST && built < budget; ring++) {
+  for (let ring = 0; ring <= settings.dist && built < budget; ring++) {
     for (let dx = -ring; dx <= ring && built < budget; dx++) {
       for (let dz = -ring; dz <= ring && built < budget; dz++) {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
@@ -1171,12 +1178,12 @@ function render() {
   const light = daylight();
   const dayMix = (light - 0.42) / 0.58;
   const sky = [0.02 + 0.61 * dayMix, 0.03 + 0.79 * dayMix, 0.08 + 0.87 * dayMix];
-  let fogC = sky, fogNear = RENDER_DIST * 16 * 0.55, fogFar = RENDER_DIST * 16 - 6;
+  let fogC = sky, fogNear = settings.dist * 16 * 0.55, fogFar = settings.dist * 16 - 6;
   if (underwater) { fogC = [0.05, 0.18, 0.42]; fogNear = 2; fogFar = 20; }
   gl.clearColor(fogC[0], fogC[1], fogC[2], 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-  const proj = mPersp(75 * Math.PI / 180, canvas.width / Math.max(1, canvas.height), 0.1, 400);
+  const proj = mPersp(settings.fov * Math.PI / 180, canvas.width / Math.max(1, canvas.height), 0.1, 400);
   const view = viewMatrix();
   const cam = eyePos();
 
@@ -1185,7 +1192,7 @@ function render() {
   for (const c of chunks.values()) {
     if (!c.meshO && !c.meshT) continue;
     const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));
-    if (d > RENDER_DIST) continue;
+    if (d > settings.dist) continue;
     list.push({ c, d });
   }
 
@@ -1333,7 +1340,7 @@ function ensureAudio() {
   if (actx && actx.state === 'suspended') actx.resume();
 }
 function sfx(name) {
-  if (!actx) return;
+  if (!actx || !settings.sound) return;
   const t = actx.currentTime;
   const mk = (type, f0, f1, dur, vol) => {
     const o = actx.createOscillator(), g = actx.createGain();
@@ -1482,6 +1489,57 @@ function refreshMods() {
     row.appendChild(label); row.appendChild(cb);
     list.appendChild(row);
   }
+
+  const sl = document.getElementById('settings-list');
+  sl.innerHTML = '';
+  const addSlider = (name, min, max, step, get, set, fmt) => {
+    const row = document.createElement('div');
+    row.className = 'mod-row';
+    const label = document.createElement('div');
+    label.innerHTML = name + '<small></small>';
+    const right = document.createElement('div');
+    right.style.cssText = 'display:flex;align-items:center;gap:8px';
+    const rng = document.createElement('input');
+    rng.type = 'range'; rng.min = min; rng.max = max; rng.step = step;
+    rng.value = get();
+    rng.style.width = '110px';
+    const val = document.createElement('span');
+    val.style.cssText = 'font-size:12px;color:#9cf;min-width:70px;text-align:right';
+    val.textContent = fmt(+get());
+    rng.addEventListener('input', () => {
+      set(+rng.value);
+      val.textContent = fmt(+rng.value);
+      saveAll();
+    });
+    right.appendChild(rng); right.appendChild(val);
+    row.appendChild(label); row.appendChild(right);
+    sl.appendChild(row);
+  };
+  addSlider('Sichtweite', 2, 6, 1,
+    () => settings.dist, v => { settings.dist = v; }, v => v + ' Chunks');
+  addSlider('Blickfeld (FOV)', 60, 110, 1,
+    () => settings.fov, v => { settings.fov = v; }, v => v + '\u00B0');
+  addSlider('Maus-Empfindlichkeit', 0.3, 3, 0.1,
+    () => settings.sens, v => { settings.sens = Math.round(v * 10) / 10; }, v => 'x' + v.toFixed(1));
+  addSlider('Tageszeit', 0, 100, 1,
+    () => Math.round(dayT * 100), v => { dayT = v / 100; }, v => {
+      const p = v / 100;
+      return p < 0.15 ? 'Morgen' : p < 0.35 ? 'Mittag' : p < 0.55 ? 'Nachmittag' : p < 0.7 ? 'Abend' : 'Nacht';
+    });
+
+  const srow = document.createElement('div');
+  srow.className = 'mod-row';
+  const slabel = document.createElement('div');
+  slabel.innerHTML = 'Sound<small>Effekte an/aus</small>';
+  const scb = document.createElement('input');
+  scb.type = 'checkbox';
+  scb.checked = settings.sound;
+  scb.addEventListener('change', () => {
+    settings.sound = scb.checked;
+    saveAll();
+  });
+  srow.appendChild(slabel); srow.appendChild(scb);
+  sl.appendChild(srow);
 }
 
 function setState(s) {
@@ -1541,6 +1599,12 @@ function initInput() {
   });
   overlay.addEventListener('click', () => { if (state === 'menu') lock(); });
   document.getElementById('btn-respawn').addEventListener('click', respawn);
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    if (window.confirm('Wirklich Spielstand und Welt zuruecksetzen? Alle Aenderungen gehen verloren.')) {
+      clearSave();
+      window.location.reload();
+    }
+  });
   document.getElementById('btn-military').addEventListener('click', () => {
     addItem(PISTOL, 1); addItem(RIFLE, 1); addItem(AMMO, 64);
     if (hotbar.indexOf(PISTOL) === -1) hotbar[7] = PISTOL;
@@ -1575,8 +1639,8 @@ function initInput() {
 
   addEventListener('mousemove', e => {
     if (document.pointerLockElement !== canvas || state !== 'playing') return;
-    player.yaw -= e.movementX * 0.0023;
-    player.pitch -= e.movementY * 0.0023;
+    player.yaw -= e.movementX * 0.0023 * settings.sens;
+    player.pitch -= e.movementY * 0.0023 * settings.sens;
     const lim = Math.PI / 2 - 0.01;
     player.pitch = Math.max(-lim, Math.min(lim, player.pitch));
   });

@@ -37,7 +37,7 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 | Rechtsklick | Setzen / Essen / Schießen |
 | 1–9 / Mausrad | Gegenstand wählen |
 | E | Inventar & Crafting |
-| M | Mods |
+| M | Mods & Einstellungen (Tageszeit, Sichtweite, FOV, Sound, ...) |
 | F | Flugmodus umschalten |
 | Esc | Pause |
 
