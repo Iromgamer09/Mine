@@ -14,6 +14,7 @@ const DAY_LEN = 600;
 /* ---------- Blöcke ---------- */
 const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, SAND = 4, LOG = 5, LEAVES = 6, WATER = 7;
 const PLANK = 8, BRICK = 9, GLASS = 10, IRON_ORE = 11, SANDBAG = 12, SNOW = 13, TNT = 14;
+const COBBLE = 15, GOLD_ORE = 16;
 
 const BLOCKS = {
   [GRASS]:    { name: 'Gras',      tiles: [1, 1, 2, 0, 1, 1],          drop: DIRT },
@@ -30,10 +31,13 @@ const BLOCKS = {
   [SANDBAG]:  { name: 'Sandsaecke',tiles: [13, 13, 13, 13, 13, 13],    drop: SANDBAG },
   [SNOW]:     { name: 'Schnee',    tiles: [15, 15, 15, 15, 15, 15],    drop: SNOW },
   [TNT]:      { name: 'TNT',       tiles: [14, 14, 14, 14, 14, 14],    drop: TNT },
+  [COBBLE]:   { name: 'Bruchstein',tiles: [16, 16, 16, 16, 16, 16],    drop: COBBLE },
+  [GOLD_ORE]: { name: 'Golderz',   tiles: [17, 17, 17, 17, 17, 17],    drop: GOLD_ORE },
 };
 
 /* ---------- Items (id >= 100) ---------- */
 const STICK = 100, IRON = 101, AMMO = 102, PISTOL = 103, RIFLE = 104, SWORD = 105, MEAT = 106;
+const GOLD = 107, SHOTGUN = 108, GRENADE = 109, MEDKIT = 110;
 
 const ITEMS = {
   [STICK]:  { name: 'Stock',       kind: 'mat' },
@@ -41,8 +45,12 @@ const ITEMS = {
   [AMMO]:   { name: 'Munition',    kind: 'mat' },
   [PISTOL]: { name: 'Pistole',     kind: 'gun',  dmg: 4, cd: 0.32, spread: 0.012 },
   [RIFLE]:  { name: 'Sturmgewehr', kind: 'gun',  dmg: 6, cd: 0.11, spread: 0.03 },
+  [SHOTGUN]:{ name: 'Schrotflinte',kind: 'gun',  dmg: 3, cd: 0.85, spread: 0.1, pellets: 6, ammoUse: 2 },
   [SWORD]:  { name: 'Schwert',     kind: 'tool', dmg: 5 },
   [MEAT]:   { name: 'Fleisch',     kind: 'food', heal: 6 },
+  [GOLD]:   { name: 'Goldbarren',  kind: 'mat' },
+  [GRENADE]:{ name: 'Granate',     kind: 'throw' },
+  [MEDKIT]: { name: 'Verbandskasten', kind: 'food', heal: 20 },
 };
 
 function itemName(id) {
@@ -67,6 +75,11 @@ const RECIPES = [
   { out: PISTOL, n: 1, in: [[IRON, 2], [PLANK, 1], [STICK, 1]] },
   { out: RIFLE,  n: 1, in: [[IRON, 4], [PLANK, 2], [STICK, 2]] },
   { out: TNT,   n: 1, in: [[SAND, 2], [AMMO, 2]] },
+  { out: COBBLE, n: 4, in: [[STONE, 1]] },
+  { out: GOLD,  n: 1, in: [[GOLD_ORE, 3]] },
+  { out: SHOTGUN, n: 1, in: [[IRON, 3], [GOLD, 1], [PLANK, 2]] },
+  { out: GRENADE, n: 2, in: [[IRON, 1], [AMMO, 2]] },
+  { out: MEDKIT, n: 1, in: [[LEAVES, 4], [MEAT, 1]] },
 ];
 
 /* ---------- Mods ---------- */
@@ -237,7 +250,8 @@ function genChunk(cx, cz) {
       if (y <= h) {
         if (y === h) id = beach ? SAND : (h >= 40 ? SNOW : GRASS);
         else if (y > h - 4) id = beach ? SAND : DIRT;
-        else id = (y < 14 && hash2(wx * 7 + y * 131, wz * 13 - y * 17) < 0.06) ? IRON_ORE : STONE;
+        else id = (y < 14 && hash2(wx * 7 + y * 131, wz * 13 - y * 17) < 0.06) ? IRON_ORE
+             : ((y < 9 && hash2(wx * 5 - y * 91, wz * 11 + y * 43) < 0.03) ? GOLD_ORE : STONE);
       } else if (y <= SEA) id = WATER;
       b[idx3(lx, y, lz)] = id;
     }
@@ -471,6 +485,7 @@ function tryCraft(r) {
 const MOB_TYPES = {
   pig:    { w: 0.45, h: 0.9, hp: 8,  speed: 1.7, hostile: false, drops: [[MEAT, 1, 2]] },
   zombie: { w: 0.35, h: 1.8, hp: 12, speed: 2.4, hostile: true, dmg: 3, drops: [[AMMO, 0, 2]] },
+  skeleton: { w: 0.35, h: 1.8, hp: 10, speed: 2.0, hostile: true, dmg: 2, ranged: true, drops: [[AMMO, 1, 3]] },
 };
 const MOB_PARTS = {
   pig: [
@@ -489,6 +504,14 @@ const MOB_PARTS = {
     { s: [0.18, 0.18, 0.62], o: [-0.37, 1.22, 0.3], c: [0.35, 0.62, 0.3] },
     { s: [0.22, 0.6, 0.22], o: [0.14, 0.3, 0], c: [0.16, 0.22, 0.45] },
     { s: [0.22, 0.6, 0.22], o: [-0.14, 0.3, 0], c: [0.16, 0.22, 0.45] },
+  ],
+  skeleton: [
+    { s: [0.46, 0.46, 0.46], o: [0, 1.55, 0], c: [0.92, 0.92, 0.86] },
+    { s: [0.42, 0.72, 0.26], o: [0, 0.95, 0], c: [0.85, 0.85, 0.78] },
+    { s: [0.14, 0.14, 0.58], o: [0.32, 1.22, 0.26], c: [0.92, 0.92, 0.86] },
+    { s: [0.14, 0.14, 0.58], o: [-0.32, 1.22, 0.26], c: [0.92, 0.92, 0.86] },
+    { s: [0.18, 0.58, 0.18], o: [0.12, 0.3, 0], c: [0.88, 0.88, 0.8] },
+    { s: [0.18, 0.58, 0.18], o: [-0.12, 0.3, 0], c: [0.88, 0.88, 0.8] },
   ],
 };
 
@@ -578,6 +601,20 @@ function updateMob(e, dt) {
       e.atkCd = 0.3;
     }
   }
+  if (e.t.ranged && chase && pdist > 3 && pdist < 16 && e.atkCd <= 0) {
+    const eo = [e.x, e.y + e.h * 0.8, e.z];
+    const pe = [player.x, player.y + player.eye, player.z];
+    const dxx = pe[0] - eo[0], dyy = pe[1] - eo[1], dzz = pe[2] - eo[2];
+    const hitLOS = raycastBlocks(eo[0], eo[1], eo[2], dxx, dyy, dzz, pdist);
+    if (!hitLOS || hitLOS.dist > pdist - 0.6) {
+      e.atkCd = 1.8;
+      damagePlayer(e.t.dmg, 'skeleton');
+      tracers.push({ a: eo, b: pe.slice(), ttl: 0.09 });
+      hooks.sfx('pistol');
+    } else {
+      e.atkCd = 0.4;
+    }
+  }
   return e.hp > 0;
 }
 
@@ -593,9 +630,13 @@ function updateSpawns(dt) {
     const h = height(x, z);
     if (h <= SEA || h >= HEIGHT - 4) continue;
     if (getBlock(x, h + 1, z) !== AIR || getBlock(x, h + 2, z) !== AIR) continue;
-    const wantZombie = isNight() ? Math.random() < 0.75 : Math.random() < 0.25;
-    if (wantZombie && mods.noZombies) continue;
-    spawnMob(wantZombie ? 'zombie' : 'pig', x + 0.5, h + 1.05, z + 0.5);
+    const roll = Math.random();
+    const wantZombie = isNight() ? roll < 0.55 : roll < 0.2;
+    const wantSkeleton = isNight() ? roll >= 0.55 && roll < 0.75 : roll >= 0.2 && roll < 0.3;
+    if ((wantZombie || wantSkeleton) && mods.noZombies) continue;
+    if (wantZombie) spawnMob('zombie', x + 0.5, h + 1.05, z + 0.5);
+    else if (wantSkeleton) spawnMob('skeleton', x + 0.5, h + 1.05, z + 0.5);
+    else spawnMob('pig', x + 0.5, h + 1.05, z + 0.5);
     return;
   }
 }
@@ -669,40 +710,78 @@ function raycastMobs(o, d, maxDist) {
   return best;
 }
 
+let grenades = [];
+function throwGrenade() {
+  if (!takeItem(GRENADE, 1)) {
+    hooks.toast('Keine Granaten! (Crafting: 1 Eisen + 2 Munition = 2)');
+    hooks.sfx('empty');
+    return;
+  }
+  const o = eyePos(), d = playerDir();
+  grenades.push({
+    x: o[0] + d[0] * 0.6, y: o[1] + d[1] * 0.6 - 0.1, z: o[2] + d[2] * 0.6,
+    vx: d[0] * 14 + player.vx, vy: d[1] * 14 + 2 + player.vy, vz: d[2] * 14 + player.vz,
+    fuse: 2.2,
+  });
+  hooks.sfx('throw');
+}
+
+function updateGrenades(dt) {
+  for (let i = grenades.length - 1; i >= 0; i--) {
+    const g = grenades[i];
+    g.vy -= GRAVITY * 0.7 * dt;
+    g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt;
+    g.fuse -= dt;
+    const bx = Math.floor(g.x), by = Math.floor(g.y), bz = Math.floor(g.z);
+    const hit = by >= 0 && by < HEIGHT && isSolid(getBlock(bx, by, bz));
+    if (hit || g.fuse <= 0) {
+      grenades.splice(i, 1);
+      explode(bx, by, bz);
+    }
+  }
+}
+
 function shootGun(item) {
   if (gunCd > 0) return;
-  if (!takeItem(AMMO, 1)) {
+  const def = ITEMS[item];
+  const ammoUse = def.ammoUse || 1;
+  if (!takeItem(AMMO, ammoUse)) {
     hooks.toast('Keine Munition! (Crafting: 1 Eisenbarren = 8 Schuss)');
     hooks.sfx('empty');
     gunCd = 0.3;
     return;
   }
-  gunCd = ITEMS[item].cd;
+  gunCd = def.cd;
   const o = eyePos(), d0 = playerDir();
-  const spread = ITEMS[item].spread;
-  const d = [
-    d0[0] + (Math.random() - 0.5) * spread * 2,
-    d0[1] + (Math.random() - 0.5) * spread * 2,
-    d0[2] + (Math.random() - 0.5) * spread * 2,
-  ];
-  const bl = raycastBlocks(o[0], o[1], o[2], d[0], d[1], d[2], 80);
-  const maxD = bl ? bl.dist : 80;
-  const mb = raycastMobs(o, d, maxD);
-  let end;
-  if (mb) {
-    const e = mb.e;
-    const l = Math.hypot(d[0], d[2]) || 1;
-    if (hurtMob(e, ITEMS[item].dmg, d[0] / l, d[2] / l)) removeMob(e);
-    end = [o[0] + d[0] * mb.t, o[1] + d[1] * mb.t, o[2] + d[2] * mb.t];
-    hooks.hitmark();
-  } else if (bl) {
-    end = [o[0] + d[0] * bl.dist, o[1] + d[1] * bl.dist, o[2] + d[2] * bl.dist];
-    if (bl.id === TNT) explode(bl.x, bl.y, bl.z);
-  } else {
-    end = [o[0] + d[0] * 80, o[1] + d[1] * 80, o[2] + d[2] * 80];
+  const spread = def.spread;
+  const pellets = def.pellets || 1;
+  let hitAny = false;
+  for (let pi = 0; pi < pellets; pi++) {
+    const d = [
+      d0[0] + (Math.random() - 0.5) * spread * 2,
+      d0[1] + (Math.random() - 0.5) * spread * 2,
+      d0[2] + (Math.random() - 0.5) * spread * 2,
+    ];
+    const bl = raycastBlocks(o[0], o[1], o[2], d[0], d[1], d[2], 80);
+    const maxD = bl ? bl.dist : 80;
+    const mb = raycastMobs(o, d, maxD);
+    let end;
+    if (mb) {
+      const e = mb.e;
+      const l = Math.hypot(d[0], d[2]) || 1;
+      if (hurtMob(e, def.dmg, d[0] / l, d[2] / l)) removeMob(e);
+      end = [o[0] + d[0] * mb.t, o[1] + d[1] * mb.t, o[2] + d[2] * mb.t];
+      hitAny = true;
+    } else if (bl) {
+      end = [o[0] + d[0] * bl.dist, o[1] + d[1] * bl.dist, o[2] + d[2] * bl.dist];
+      if (bl.id === TNT) explode(bl.x, bl.y, bl.z);
+    } else {
+      end = [o[0] + d[0] * 80, o[1] + d[1] * 80, o[2] + d[2] * 80];
+    }
+    tracers.push({ a: o.slice(), b: end, ttl: 0.07 });
   }
-  tracers.push({ a: o.slice(), b: end, ttl: 0.07 });
-  hooks.sfx(item === RIFLE ? 'rifle' : 'pistol');
+  if (hitAny) hooks.hitmark();
+  hooks.sfx(item === SHOTGUN ? 'shotgun' : (item === RIFLE ? 'rifle' : 'pistol'));
 }
 
 function meleeAttack(dmg, range) {
@@ -766,6 +845,7 @@ function eat() {
 function primaryAction() {
   const item = hotbar[sel];
   if (item && itemKind(item) === 'gun') { shootGun(item); return; }
+  if (item && itemKind(item) === 'throw') { throwGrenade(); return; }
   if (item && itemKind(item) === 'tool') { meleeAttack(ITEMS[item].dmg, 3.2); tryBreak(); return; }
   meleeAttack(2, 2.2);
   tryBreak();
@@ -839,7 +919,7 @@ const FACES = [
   { dir: [0, 0, 1],  corners: [{ p: [0, 0, 1], uv: [0, 0] }, { p: [1, 0, 1], uv: [1, 0] }, { p: [0, 1, 1], uv: [0, 1] }, { p: [1, 1, 1], uv: [1, 1] }] },
 ];
 const FACE_LIGHT = [0.8, 0.8, 0.5, 1.0, 0.68, 0.68];
-const TILE = 16, COLS = 8, ROWS = 2;
+const TILE = 16, COLS = 8, ROWS = 3;
 
 let canvas, gl;
 let ATLAS = null;
@@ -922,6 +1002,15 @@ function makeAtlas() {
     else put(14, x, y, 172 + n, 42 + n * 0.4, 32 + n * 0.3);
     n = rnd(15, x, y) * 10 - 5;
     put(15, x, y, 238 + n, 242 + n, 250);
+    const cx2 = (x % 8) - 3.5, cy2 = (y % 8) - 3.5, cr = Math.sqrt(cx2 * cx2 + cy2 * cy2);
+    const cob = (cr > 3.4 || (x === 0 && y % 8 === 0)) ? -26 : (rnd(16, x, y) * 16 - 8);
+    put(16, x, y, 118 + cob, 118 + cob, 120 + cob);
+    n = rnd(3, x, y) * 18 - 9;
+    put(17, x, y, 127 + n, 127 + n, 130 + n);
+    if (rnd(17, x, y) < 0.2) {
+      const gl2 = rnd(17, x + 5, y + 9) < 0.5;
+      put(17, x, y, gl2 ? 250 : 212, gl2 ? 208 : 170, gl2 ? 90 : 60);
+    }
   }
   g.putImageData(img, 0, 0);
   return cv;
@@ -965,6 +1054,27 @@ function drawItemIcon(g, id) {
       g.beginPath(); g.ellipse(15, 17, 10, 7, 0.6, 0, 7); g.fill();
       g.fillStyle = '#f2c9b8';
       g.beginPath(); g.arc(24, 10, 4, 0, 7); g.fill();
+      break;
+    case GOLD:
+      g.fillStyle = '#e0b429';
+      g.beginPath(); g.moveTo(6, 22); g.lineTo(10, 14); g.lineTo(24, 14); g.lineTo(28, 22); g.closePath(); g.fill();
+      g.fillStyle = '#f7dd6e'; g.fillRect(10, 14, 14, 3);
+      break;
+    case SHOTGUN:
+      g.fillStyle = '#4a3426'; g.fillRect(3, 15, 10, 4);
+      g.fillStyle = '#3a3f46'; g.fillRect(12, 14, 18, 4); g.fillRect(22, 17, 4, 5);
+      g.fillStyle = '#22262b'; g.fillRect(27, 14, 3, 4);
+      break;
+    case GRENADE:
+      g.fillStyle = '#3d5a35';
+      g.beginPath(); g.ellipse(16, 19, 8, 9, 0, 0, 7); g.fill();
+      g.fillStyle = '#777'; g.fillRect(13, 6, 6, 5);
+      g.strokeStyle = '#999'; g.lineWidth = 2;
+      g.beginPath(); g.arc(21, 7, 3, 0.5, 4); g.stroke();
+      break;
+    case MEDKIT:
+      g.fillStyle = '#e8e8e8'; g.fillRect(5, 8, 22, 18);
+      g.fillStyle = '#c62828'; g.fillRect(14, 11, 4, 12); g.fillRect(10, 15, 12, 4);
       break;
   }
 }
@@ -1430,6 +1540,8 @@ function sfx(name) {
     case 'land': mk('square', 90, 55, 0.07, 0.15); break;
     case 'zombie': mk('sawtooth', 85, 60, 0.4, 0.12); break;
     case 'boom': mk('sawtooth', 120, 25, 0.5, 0.45); mk('square', 70, 20, 0.6, 0.3); break;
+    case 'shotgun': mk('sawtooth', 180, 40, 0.3, 0.4); mk('square', 90, 30, 0.35, 0.3); break;
+    case 'throw': mk('sine', 500, 200, 0.15, 0.12); break;
   }
 }
 
@@ -1644,11 +1756,13 @@ function doAction(btn) {
   const item = hotbar[sel];
   if (btn === 0) {
     if (item && itemKind(item) === 'gun') { shootGun(item); return; }
+    if (item && itemKind(item) === 'throw') { throwGrenade(); return; }
     if (item && itemKind(item) === 'tool') { meleeAttack(ITEMS[item].dmg, 3.2); tryBreak(); return; }
     meleeAttack(2, 2.2);
     tryBreak();
   } else if (btn === 2) {
     if (item && itemKind(item) === 'gun') { shootGun(item); return; }
+    if (item && itemKind(item) === 'throw') { throwGrenade(); return; }
     if (item && itemKind(item) === 'food') { eat(); return; }
     tryPlace();
   }
@@ -1671,8 +1785,9 @@ function initInput() {
     }
   });
   document.getElementById('btn-military').addEventListener('click', () => {
-    addItem(PISTOL, 1); addItem(RIFLE, 1); addItem(AMMO, 64); addItem(TNT, 8);
-    if (hotbar.indexOf(PISTOL) === -1) hotbar[7] = PISTOL;
+    addItem(PISTOL, 1); addItem(RIFLE, 1); addItem(SHOTGUN, 1); addItem(AMMO, 64); addItem(TNT, 8); addItem(GRENADE, 4); addItem(MEDKIT, 2);
+    if (hotbar.indexOf(PISTOL) === -1) hotbar[6] = PISTOL;
+    if (hotbar.indexOf(SHOTGUN) === -1) hotbar[7] = SHOTGUN;
     if (hotbar.indexOf(RIFLE) === -1) hotbar[8] = RIFLE;
     refreshHotbar(); refreshMods(); saveAll();
     toast('Militaer-Ausruestung erhalten!');
@@ -1754,8 +1869,12 @@ function updateHUD(dt) {
   infoT -= dt;
   if (infoT <= 0) {
     infoT = 0.25;
+    const dirs = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+    let yawN = (-player.yaw * 180 / Math.PI) % 360; if (yawN < 0) yawN += 360;
+    const dir = dirs[Math.round(yawN / 45) % 8];
     infoEl.innerHTML = 'FPS: ' + fps +
       ' | XYZ: ' + player.x.toFixed(0) + ' ' + player.y.toFixed(0) + ' ' + player.z.toFixed(0) +
+      ' | Blick: ' + dir +
       ' | ' + (isNight() ? 'Nacht' : 'Tag') +
       ' | Mobs: ' + mobs.length +
       (mods.creative ? ' | Kreativ' : '') + (mods.fly ? ' | Flug' : '');
@@ -1782,6 +1901,7 @@ function loop(ts) {
   updateChunks();
   updateSpawns(dt);
   updateDespawn();
+  updateGrenades(dt);
   for (let i = mobs.length - 1; i >= 0; i--) {
     if (!updateMob(mobs[i], dt)) mobs.splice(i, 1);
   }

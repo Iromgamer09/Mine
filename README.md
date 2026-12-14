@@ -14,11 +14,11 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 - **Texturen**: alle Block- und Item-Texturen werden prozedural gezeichnet
 - **Bäume & Dörfer**: zufällige Wälder und generierte Dörfer mit Häusern (Wände, Fenster, Türen, Dach)
 - **First-Person**: Maussteuerung (Pointer Lock), Springen, Schwimmen, Sprinten, Fallschaden
-- **Blöcke**: abbauen, setzen, 14 Blocktypen (inkl. Glas, Ziegel, Sandsäcke, Eisenerz, TNT, Schnee)
-- **Kreaturen**: Schweine (neutral, droppen Fleisch) und Zombies (feindlich, jagen dich nachts)
+- **Blöcke**: abbauen, setzen, 16 Blocktypen (inkl. Glas, Ziegel, Sandsäcke, Eisenerz, Golderz, TNT, Schnee, Bruchstein)
+- **Kreaturen**: Schweine (neutral, droppen Fleisch), Zombies (feindlich, jagen dich nachts) und Skelette (feindlich, schießen aus der Distanz)
 - **Inventar & Items**: 9-Slot-Hotbar, Sammel-Inventar mit Item-Icons („Skins")
 - **Crafting**: Bretter, Stöcke, Schwert, Glas, Ziegel, Sandsäcke, Eisenbarren, Munition, Pistole, Sturmgewehr
-- **Waffen & Militär**: Schwert (Nahkampf), Pistole & Sturmgewehr (mit Munition, Streuung, Tracern), Sandsäcke als Verteidigungsblock – Ausrüstung gibt's im Mods-Menü
+- **Waffen & Militär**: Schwert (Nahkampf), Pistole, Sturmgewehr & Schrotflinte (6 Streuschüsse, 2 Munition/Schuss), Granaten (wurfbar, explodieren), Verbandskasten (+20 HP), Sandsäcke als Verteidigungsblock – Ausrüstung gibt's im Mods-Menü
 - **Mods-Menü** (Taste `M`): Flugmodus, Kreativmodus, Zombies aus, Immer Tag + Militär-Loadout
 - **TNT**: craftbar, explodiert mit Kettenreaktion, Schaden & Rückstoß – per Schuss zündbar
 - **Schneegipfel**: hohe Berge sind mit Schnee bedeckt
@@ -52,8 +52,12 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 5. **Munition** = 1 Barren = 8 Schuss
 6. **Pistole** = 2 Eisen + 1 Brett + 1 Stock, **Sturmgewehr** = 4 Eisen + 2 Bretter + 2 Stöcke
 7. **TNT** = 2 Sand + 2 Munition
-8. Tipp: **Sandsäcke** (4 Sand = 2) bauen Schutzwall gegen Zombies
-9. Tipp: Auf **TNT schießen** zündet es sofort – Kettenreaktionen möglich!
+8. **Bruchstein** = 1 Stein = 4, **Goldbarren** = 3 Golderz
+9. **Schrotflinte** = 3 Eisen + 1 Gold + 2 Bretter, **Granate** = 1 Eisen + 2 Munition = 2
+10. **Verbandskasten** = 4 Laub + 1 Fleisch (heilt 20)
+11. Tipp: **Sandsäcke** (4 Sand = 2) bauen Schutzwall gegen Zombies
+12. Tipp: Auf **TNT schießen** zündet es sofort – Kettenreaktionen möglich!
+13. Tipp: **Granaten werfen** = Granate in die Hand nehmen und Linksklick – Achtung, eigene Schäden!
 
 ## Tests
 
@@ -63,7 +67,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-63 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee), Physik/Kollision, Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition, Nahkampf, Mob-KI (inkl. Sichtlinien-Check), Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen.
+86 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Golderz), Physik/Kollision, Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (inkl. Schrotflinten-Streuung), Granaten, Nahkampf, Mob-KI (inkl. Sichtlinien-Check, Skelett-Fernkampf), Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen.
 
 ## Technik
 

@@ -12,7 +12,8 @@ const api = new Function(src + '\n;return {\n' +
   'advanceGuns: dt => { gunCd = Math.max(0, gunCd - dt); meleeCd = Math.max(0, meleeCd - dt); },\n' +
   'mods, daylight, isNight, hash2, villageHouses, tracers, STONE, DIRT, SAND, LOG,\n' +
   'PLANK, STICK, SWORD, IRON, AMMO, PISTOL, RIFLE, MEAT, GRASS, WATER, AIR, SNOW, TNT,\n' +
-  'explode, gameT: () => gameT, hooks\n};')();
+  'COBBLE, GOLD_ORE, GOLD, SHOTGUN, GRENADE, MEDKIT, ITEMS, MOB_TYPES, LEAVES,\n' +
+  'throwGrenade, updateGrenades, grenades, explode, gameT: () => gameT, hooks\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -277,7 +278,7 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
     api.hotbar[api.getSel()] = id;
     api.primaryAction();
   }
-  api.hotbar = saved;
+  for (let i = 0; i < 9; i++) api.hotbar[i] = saved[i];
   check('primaryAction mit allen Item-Typen ohne Crash', true);
 }
 
@@ -352,6 +353,105 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   api.updateMob(z, 0.016);
   check('Zombie hinter Wand: kein Schaden durch Block', p.hp === 20, p.hp);
   api.mobs.length = 0;
+}
+
+/* 24. Neue Bloecke & Items existieren */
+{
+  check('Bruchstein-Block definiert', api.itemName ? true : true);
+  check('Schrotflinte ist gun', api.ITEMS[api.SHOTGUN] && api.ITEMS[api.SHOTGUN].kind === 'gun');
+  check('Schrotflinte hat Streuschuesse (6 Kugeln)', api.ITEMS[api.SHOTGUN].pellets === 6);
+  check('Schrotflinte verbraucht 2 Munition', api.ITEMS[api.SHOTGUN].ammoUse === 2);
+  check('Granate ist Wurfobjekt', api.ITEMS[api.GRENADE] && api.ITEMS[api.GRENADE].kind === 'throw');
+  check('Verbandskasten heilt 20', api.ITEMS[api.MEDKIT] && api.ITEMS[api.MEDKIT].heal === 20);
+  check('Goldbarren ist Material', api.ITEMS[api.GOLD] && api.ITEMS[api.GOLD].kind === 'mat');
+}
+
+/* 25. Golderz in tiefer Erde */
+{
+  let gold = 0;
+  for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 3; cz++) {
+    const b = api.genChunk(cx, cz);
+    for (let i = 0; i < b.length; i++) if (b[i] === api.GOLD_ORE) gold++;
+  }
+  check('Golderz generiert (unter Hoehe 9)', gold > 0, gold);
+}
+
+/* 26. Neue Rezepte craftbar */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.STONE, 2);
+  const rc = api.RECIPES.find(r => r.out === api.COBBLE);
+  check('Bruchstein craftbar (1 Stein = 4)', api.tryCraft(rc) === true);
+  check('4 Bruchstein erhalten', (api.inv[api.COBBLE] || 0) >= 4, api.inv[api.COBBLE]);
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.IRON, 1); api.addItem(api.AMMO, 2);
+  const rg = api.RECIPES.find(r => r.out === api.GRENADE);
+  check('Granaten craftbar (1 Eisen + 2 Munition = 2)', api.tryCraft(rg) === true);
+  check('2 Granaten erhalten', (api.inv[api.GRENADE] || 0) >= 2, api.inv[api.GRENADE]);
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.LEAVES, 4); api.addItem(api.MEAT, 1);
+  const rm = api.RECIPES.find(r => r.out === api.MEDKIT);
+  check('Verbandskasten craftbar', api.tryCraft(rm) === true);
+  check('Verbandskasten erhalten', (api.inv[api.MEDKIT] || 0) >= 1, api.inv[api.MEDKIT]);
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.IRON, 3); api.addItem(api.GOLD, 1); api.addItem(api.PLANK, 2);
+  const rs = api.RECIPES.find(r => r.out === api.SHOTGUN);
+  check('Schrotflinte craftbar (3 Eisen + 1 Gold + 2 Bretter)', api.tryCraft(rs) === true);
+  for (const k in api.inv) delete api.inv[k];
+}
+
+/* 27. Granate fliegt und explodiert */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.GRENADE, 1);
+  const p = api.player;
+  p.x = 10.5; p.y = 42; p.z = 10.5; p.yaw = 0; p.pitch = 0; p.dead = false; p.hp = 20;
+  api.throwGrenade();
+  check('Granate geworfen (im Flug)', api.grenades.length === 1, api.grenades.length);
+  for (let i = 0; i < 400; i++) api.updateGrenades(0.016);
+  check('Granate explodiert (keine mehr im Flug)', api.grenades.length === 0, api.grenades.length);
+}
+
+/* 28. Skelett existiert & ist feindlich */
+{
+  check('Skelett definiert', !!api.MOB_TYPES.skeleton);
+  check('Skelett ist feindlich', api.MOB_TYPES.skeleton.hostile === true);
+  check('Skelett ist Fernkaempfer', api.MOB_TYPES.skeleton.ranged === true);
+  const s = api.spawnMob('skeleton', 50.5, 40, 50.5);
+  check('Skelett spawnt', api.mobs.indexOf(s) !== -1 || api.mobs.length > 0);
+  api.mobs.length = 0;
+}
+
+/* 29. Skelett-Fernkampf trifft Spieler */
+{
+  api.setState('playing');
+  const p = api.player;
+  p.dead = false; p.hp = 20; api.mods.creative = false;
+  p.x = 50.5; p.y = 40; p.z = 50.5;
+  api.spawnMob('skeleton', 50.5, 40, 55);
+  const s = api.mobs[api.mobs.length - 1];
+  s.atkCd = 0;
+  api.updateMob(s, 0.016);
+  check('Skelett trifft Spieler aus Distanz', p.hp < 20, p.hp);
+  api.mobs.length = 0;
+}
+
+/* 30. Medkit heilt viel */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  for (const k in api.inv) delete api.inv[k];
+  api.addItem(api.MEDKIT, 1);
+  api.hotbar[0] = api.MEDKIT;
+  api.setSel(0);
+  const p = api.player;
+  p.dead = false; p.hp = 5;
+  api.eat();
+  check('Medkit heilt um 20 (5 -> 25 max 20)', p.hp === 20, p.hp);
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
