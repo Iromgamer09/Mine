@@ -14,7 +14,7 @@ const DAY_LEN = 600;
 /* ---------- Blöcke ---------- */
 const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, SAND = 4, LOG = 5, LEAVES = 6, WATER = 7;
 const PLANK = 8, BRICK = 9, GLASS = 10, IRON_ORE = 11, SANDBAG = 12, SNOW = 13, TNT = 14;
-const COBBLE = 15, GOLD_ORE = 16;
+const COBBLE = 15, GOLD_ORE = 16, GOLD_BLOCK = 17, LAMP = 18, WOOL = 19, DIAMOND_ORE = 20;
 
 const BLOCKS = {
   [GRASS]:    { name: 'Gras',      tiles: [1, 1, 2, 0, 1, 1],          drop: DIRT },
@@ -33,11 +33,16 @@ const BLOCKS = {
   [TNT]:      { name: 'TNT',       tiles: [14, 14, 14, 14, 14, 14],    drop: TNT },
   [COBBLE]:   { name: 'Bruchstein',tiles: [16, 16, 16, 16, 16, 16],    drop: COBBLE },
   [GOLD_ORE]: { name: 'Golderz',   tiles: [17, 17, 17, 17, 17, 17],    drop: GOLD_ORE },
+  [GOLD_BLOCK]:{ name: 'Goldblock',tiles: [18, 18, 18, 18, 18, 18],    drop: GOLD_BLOCK },
+  [LAMP]:     { name: 'Lampe',     tiles: [19, 19, 19, 19, 19, 19],    drop: LAMP },
+  [WOOL]:     { name: 'Wolle',     tiles: [20, 20, 20, 20, 20, 20],    drop: WOOL },
+  [DIAMOND_ORE]:{ name: 'Diamanterz', tiles: [21, 21, 21, 21, 21, 21], drop: DIAMOND_ORE },
 };
 
 /* ---------- Items (id >= 100) ---------- */
 const STICK = 100, IRON = 101, AMMO = 102, PISTOL = 103, RIFLE = 104, SWORD = 105, MEAT = 106;
 const GOLD = 107, SHOTGUN = 108, GRENADE = 109, MEDKIT = 110;
+const DIAMOND = 111, DIAMOND_SWORD = 112, SNIPER = 113, VEST = 114, APPLE = 115;
 
 const ITEMS = {
   [STICK]:  { name: 'Stock',       kind: 'mat' },
@@ -51,6 +56,11 @@ const ITEMS = {
   [GOLD]:   { name: 'Goldbarren',  kind: 'mat' },
   [GRENADE]:{ name: 'Granate',     kind: 'throw' },
   [MEDKIT]: { name: 'Verbandskasten', kind: 'food', heal: 20 },
+  [DIAMOND]:{ name: 'Diamant',     kind: 'mat' },
+  [DIAMOND_SWORD]: { name: 'Diamantschwert', kind: 'tool', dmg: 9 },
+  [SNIPER]: { name: 'Scharfschuetzengewehr', kind: 'gun', dmg: 12, cd: 1.1, spread: 0.002, ammoUse: 2 },
+  [VEST]:   { name: 'Schutzweste', kind: 'armor', reduce: 0.4 },
+  [APPLE]:  { name: 'Apfel',       kind: 'food', heal: 4 },
 };
 
 function itemName(id) {
@@ -80,16 +90,25 @@ const RECIPES = [
   { out: SHOTGUN, n: 1, in: [[IRON, 3], [GOLD, 1], [PLANK, 2]] },
   { out: GRENADE, n: 2, in: [[IRON, 1], [AMMO, 2]] },
   { out: MEDKIT, n: 1, in: [[LEAVES, 4], [MEAT, 1]] },
+  { out: GOLD_BLOCK, n: 1, in: [[GOLD, 9]] },
+  { out: GOLD,  n: 9, in: [[GOLD_BLOCK, 1]] },
+  { out: LAMP,  n: 1, in: [[GOLD, 1], [GLASS, 1]] },
+  { out: WOOL,  n: 1, in: [[LEAVES, 3]] },
+  { out: DIAMOND, n: 1, in: [[DIAMOND_ORE, 3]] },
+  { out: DIAMOND_SWORD, n: 1, in: [[DIAMOND, 2], [STICK, 1]] },
+  { out: SNIPER, n: 1, in: [[IRON, 4], [GOLD, 2], [DIAMOND, 1]] },
+  { out: VEST,  n: 1, in: [[IRON, 4], [WOOL, 2]] },
 ];
 
 /* ---------- Mods ---------- */
 const MOD_DEFS = [
   { key: 'fly',       name: 'Flugmodus',    desc: 'Leertaste hoch, Shift runter (auch Taste F)' },
   { key: 'creative',  name: 'Kreativmodus', desc: 'Unendliche Ressourcen, kein Schaden' },
-  { key: 'noZombies', name: 'Zombies aus',  desc: 'Keine feindlichen Kreaturen' },
+  { key: 'noZombies', name: 'Monster aus',  desc: 'Keine feindlichen Kreaturen' },
   { key: 'alwaysDay', name: 'Immer Tag',    desc: 'Tag/Nacht-Zyklus anhalten' },
+  { key: 'noFall',    name: 'Kein Fallschaden', desc: 'Stuerze sind ungefaehrlich' },
 ];
-let mods = { fly: false, creative: false, noZombies: false, alwaysDay: false };
+let mods = { fly: false, creative: false, noZombies: false, alwaysDay: false, noFall: false };
 let settings = { fov: 75, sens: 1.0, sound: true, dist: 4 };
 
 /* ---------- Hooks (vom UI-Teil gesetzt) ---------- */
@@ -251,7 +270,8 @@ function genChunk(cx, cz) {
         if (y === h) id = beach ? SAND : (h >= 40 ? SNOW : GRASS);
         else if (y > h - 4) id = beach ? SAND : DIRT;
         else id = (y < 14 && hash2(wx * 7 + y * 131, wz * 13 - y * 17) < 0.06) ? IRON_ORE
-             : ((y < 9 && hash2(wx * 5 - y * 91, wz * 11 + y * 43) < 0.03) ? GOLD_ORE : STONE);
+             : ((y < 9 && hash2(wx * 5 - y * 91, wz * 11 + y * 43) < 0.03) ? GOLD_ORE
+             : ((y < 7 && hash2(wx * 3 + y * 61, wz * 17 - y * 29) < 0.02) ? DIAMOND_ORE : STONE));
       } else if (y <= SEA) id = WATER;
       b[idx3(lx, y, lz)] = id;
     }
@@ -432,6 +452,7 @@ let spawnPoint = { x: 8.5, y: 40, z: 8.5 };
 function damagePlayer(d, src) {
   if (player.dead || mods.creative) return;
   if (state !== 'playing') return;
+  if (src !== 'void' && (inv[VEST] || 0) > 0 && ITEMS[VEST].reduce) d = Math.max(1, Math.ceil(d * (1 - ITEMS[VEST].reduce)));
   player.hp -= d;
   player.lastDmg = gameT;
   hooks.sfx('hurt');
@@ -486,6 +507,10 @@ const MOB_TYPES = {
   pig:    { w: 0.45, h: 0.9, hp: 8,  speed: 1.7, hostile: false, drops: [[MEAT, 1, 2]] },
   zombie: { w: 0.35, h: 1.8, hp: 12, speed: 2.4, hostile: true, dmg: 3, drops: [[AMMO, 0, 2]] },
   skeleton: { w: 0.35, h: 1.8, hp: 10, speed: 2.0, hostile: true, dmg: 2, ranged: true, drops: [[AMMO, 1, 3]] },
+  cow:    { w: 0.45, h: 1.3, hp: 10, speed: 1.5, hostile: false, drops: [[MEAT, 2, 3]] },
+  sheep:  { w: 0.4,  h: 1.2, hp: 8,  speed: 1.5, hostile: false, drops: [[WOOL, 1, 2]] },
+  chicken:{ w: 0.2,  h: 0.6, hp: 4,  speed: 1.6, hostile: false, drops: [[MEAT, 1, 1]] },
+  creeper:{ w: 0.35, h: 1.6, hp: 10, speed: 2.1, hostile: true, dmg: 0, drops: [[AMMO, 0, 1]] },
 };
 const MOB_PARTS = {
   pig: [
@@ -513,6 +538,40 @@ const MOB_PARTS = {
     { s: [0.18, 0.58, 0.18], o: [0.12, 0.3, 0], c: [0.88, 0.88, 0.8] },
     { s: [0.18, 0.58, 0.18], o: [-0.12, 0.3, 0], c: [0.88, 0.88, 0.8] },
   ],
+  cow: [
+    { s: [0.85, 0.7, 1.15], o: [0, 0.85, 0], c: [0.45, 0.3, 0.22] },
+    { s: [0.42, 0.42, 0.42], o: [0, 1.22, 0.72], c: [0.5, 0.34, 0.26] },
+    { s: [0.5, 0.08, 0.5], o: [0, 1.06, 0.3], c: [0.92, 0.9, 0.86] },
+    { s: [0.12, 0.16, 0.06], o: [0, 0.98, 0.95], c: [0.85, 0.5, 0.55] },
+    { s: [0.18, 0.5, 0.18], o: [0.28, 0.25, 0.42], c: [0.4, 0.27, 0.2] },
+    { s: [0.18, 0.5, 0.18], o: [-0.28, 0.25, 0.42], c: [0.4, 0.27, 0.2] },
+    { s: [0.18, 0.5, 0.18], o: [0.28, 0.25, -0.42], c: [0.4, 0.27, 0.2] },
+    { s: [0.18, 0.5, 0.18], o: [-0.28, 0.25, -0.42], c: [0.4, 0.27, 0.2] },
+  ],
+  sheep: [
+    { s: [0.8, 0.75, 1.05], o: [0, 0.85, 0], c: [0.93, 0.93, 0.9] },
+    { s: [0.36, 0.36, 0.36], o: [0, 1.2, 0.62], c: [0.82, 0.76, 0.68] },
+    { s: [0.16, 0.5, 0.16], o: [0.22, 0.25, 0.38], c: [0.82, 0.76, 0.68] },
+    { s: [0.16, 0.5, 0.16], o: [-0.22, 0.25, 0.38], c: [0.82, 0.76, 0.68] },
+    { s: [0.16, 0.5, 0.16], o: [0.22, 0.25, -0.38], c: [0.82, 0.76, 0.68] },
+    { s: [0.16, 0.5, 0.16], o: [-0.22, 0.25, -0.38], c: [0.82, 0.76, 0.68] },
+  ],
+  chicken: [
+    { s: [0.35, 0.35, 0.45], o: [0, 0.35, 0], c: [0.95, 0.95, 0.92] },
+    { s: [0.22, 0.22, 0.22], o: [0, 0.62, 0.24], c: [0.95, 0.95, 0.92] },
+    { s: [0.1, 0.08, 0.12], o: [0, 0.6, 0.4], c: [0.9, 0.6, 0.2] },
+    { s: [0.08, 0.14, 0.08], o: [0, 0.72, 0.2], c: [0.85, 0.3, 0.25] },
+    { s: [0.07, 0.28, 0.07], o: [0.08, 0.1, 0], c: [0.9, 0.65, 0.25] },
+    { s: [0.07, 0.28, 0.07], o: [-0.08, 0.1, 0], c: [0.9, 0.65, 0.25] },
+  ],
+  creeper: [
+    { s: [0.5, 0.85, 0.5], o: [0, 0.95, 0], c: [0.35, 0.72, 0.35] },
+    { s: [0.5, 0.5, 0.5], o: [0, 1.55, 0], c: [0.4, 0.78, 0.4] },
+    { s: [0.14, 0.5, 0.22], o: [0.14, 0.25, 0.14], c: [0.3, 0.62, 0.3] },
+    { s: [0.14, 0.5, 0.22], o: [-0.14, 0.25, 0.14], c: [0.3, 0.62, 0.3] },
+    { s: [0.14, 0.5, 0.22], o: [0.14, 0.25, -0.14], c: [0.3, 0.62, 0.3] },
+    { s: [0.14, 0.5, 0.22], o: [-0.14, 0.25, -0.14], c: [0.3, 0.62, 0.3] },
+  ],
 };
 
 let mobs = [];
@@ -538,6 +597,7 @@ function hurtMob(e, dmg, kx, kz) {
       if (n > 0) { addItem(dr[0], n); hooks.toast('+ ' + n + 'x ' + itemName(dr[0])); }
     }
     hooks.sfx('mobdie');
+    player.kills = (player.kills || 0) + 1;
     return true;
   }
   hooks.sfx('mobhit');
@@ -590,7 +650,21 @@ function updateMob(e, dt) {
   collideEntity(e, dt);
   if (e.hitWall && e.onGround && (mvx !== 0 || mvz !== 0)) e.vy = 8;
   if (e.y < -20) e.hp = 0;
-  if (chase && pdist < 1.7 && e.atkCd <= 0) {
+  if (e.type === 'creeper' && chase) {
+    if (pdist < 3) {
+      if (e.fuse === undefined) { e.fuse = 1.5; hooks.sfx('fuse'); }
+      e.fuse -= dt;
+      e.hurtT = 0.1;
+      if (e.fuse <= 0) {
+        explode(e.x, e.y + 0.8, e.z);
+        e.hp = 0;
+        return false;
+      }
+    } else if (pdist > 6 && e.fuse !== undefined) {
+      e.fuse = undefined;
+    }
+  }
+  if (chase && e.t.dmg > 0 && pdist < 1.7 && e.atkCd <= 0) {
     const eo = [e.x, e.y + e.h * 0.8, e.z];
     const pe = [player.x, player.y + player.eye, player.z];
     const hitLOS = raycastBlocks(eo[0], eo[1], eo[2], pe[0] - eo[0], pe[1] - eo[1], pe[2] - eo[2], pdist);
@@ -631,12 +705,19 @@ function updateSpawns(dt) {
     if (h <= SEA || h >= HEIGHT - 4) continue;
     if (getBlock(x, h + 1, z) !== AIR || getBlock(x, h + 2, z) !== AIR) continue;
     const roll = Math.random();
-    const wantZombie = isNight() ? roll < 0.55 : roll < 0.2;
-    const wantSkeleton = isNight() ? roll >= 0.55 && roll < 0.75 : roll >= 0.2 && roll < 0.3;
-    if ((wantZombie || wantSkeleton) && mods.noZombies) continue;
-    if (wantZombie) spawnMob('zombie', x + 0.5, h + 1.05, z + 0.5);
-    else if (wantSkeleton) spawnMob('skeleton', x + 0.5, h + 1.05, z + 0.5);
-    else spawnMob('pig', x + 0.5, h + 1.05, z + 0.5);
+    if (isNight()) {
+      if (roll < 0.45) { if (mods.noZombies) continue; spawnMob('zombie', x + 0.5, h + 1.05, z + 0.5); }
+      else if (roll < 0.65) { if (mods.noZombies) continue; spawnMob('skeleton', x + 0.5, h + 1.05, z + 0.5); }
+      else if (roll < 0.8) { if (mods.noZombies) continue; spawnMob('creeper', x + 0.5, h + 1.05, z + 0.5); }
+      else spawnMob('pig', x + 0.5, h + 1.05, z + 0.5);
+    } else {
+      if (roll < 0.4) spawnMob('pig', x + 0.5, h + 1.05, z + 0.5);
+      else if (roll < 0.6) spawnMob('cow', x + 0.5, h + 1.05, z + 0.5);
+      else if (roll < 0.8) spawnMob('sheep', x + 0.5, h + 1.05, z + 0.5);
+      else if (roll < 0.9) spawnMob('chicken', x + 0.5, h + 0.9, z + 0.5);
+      else if (mods.noZombies) continue;
+      else spawnMob('creeper', x + 0.5, h + 1.05, z + 0.5);
+    }
     return;
   }
 }
@@ -805,7 +886,14 @@ function tryBreak() {
   if (!hit || hit.y <= 0) return;
   const id = hit.id;
   setBlock(hit.x, hit.y, hit.z, AIR);
-  if (!mods.creative && BLOCKS[id] && BLOCKS[id].drop) addItem(BLOCKS[id].drop, 1);
+  if (!mods.creative && BLOCKS[id] && BLOCKS[id].drop) {
+    if (id === LEAVES && Math.random() < 0.15) {
+      addItem(APPLE, 1);
+      hooks.toast('+ 1x ' + itemName(APPLE));
+    } else {
+      addItem(BLOCKS[id].drop, 1);
+    }
+  }
   hooks.sfx('break');
 }
 
@@ -1011,6 +1099,20 @@ function makeAtlas() {
       const gl2 = rnd(17, x + 5, y + 9) < 0.5;
       put(17, x, y, gl2 ? 250 : 212, gl2 ? 208 : 170, gl2 ? 90 : 60);
     }
+    const be = (x === 0 || x === 15 || y === 0 || y === 15) ? -30 : 0;
+    n = rnd(18, x, y) * 12 - 6;
+    put(18, x, y, 235 + n + be, 196 + n * 0.8 + be, 50 + n * 0.4 + be);
+    const lampR = Math.sqrt((x - 7.5) * (x - 7.5) + (y - 7.5) * (y - 7.5));
+    if (lampR < 5) put(19, x, y, 255, 244, 180);
+    else put(19, x, y, 150, 120, 70);
+    n = rnd(20, x, y) * 16 - 8;
+    put(20, x, y, 240 + n, 240 + n, 238 + n);
+    n = rnd(3, x, y) * 18 - 9;
+    put(21, x, y, 127 + n, 127 + n, 130 + n);
+    if (rnd(21, x, y) < 0.16) {
+      const dc = rnd(21, x + 7, y + 3) < 0.5;
+      put(21, x, y, dc ? 120 : 90, dc ? 235 : 200, dc ? 225 : 205);
+    }
   }
   g.putImageData(img, 0, 0);
   return cv;
@@ -1075,6 +1177,35 @@ function drawItemIcon(g, id) {
     case MEDKIT:
       g.fillStyle = '#e8e8e8'; g.fillRect(5, 8, 22, 18);
       g.fillStyle = '#c62828'; g.fillRect(14, 11, 4, 12); g.fillRect(10, 15, 12, 4);
+      break;
+    case DIAMOND:
+      g.fillStyle = '#4dd8e6';
+      g.beginPath(); g.moveTo(16, 5); g.lineTo(26, 14); g.lineTo(16, 27); g.lineTo(6, 14); g.closePath(); g.fill();
+      g.fillStyle = '#b0f4fa'; g.beginPath(); g.moveTo(16, 5); g.lineTo(26, 14); g.lineTo(16, 14); g.closePath(); g.fill();
+      break;
+    case DIAMOND_SWORD:
+      g.fillStyle = '#4dd8e6';
+      g.beginPath(); g.moveTo(9, 23); g.lineTo(22, 6); g.lineTo(26, 10); g.lineTo(13, 27); g.closePath(); g.fill();
+      g.fillStyle = '#7a5a34'; g.fillRect(6, 22, 7, 7);
+      break;
+    case SNIPER:
+      g.fillStyle = '#2f3338'; g.fillRect(2, 15, 27, 3); g.fillRect(20, 18, 4, 7);
+      g.fillStyle = '#1a1d20'; g.fillRect(10, 10, 9, 3);
+      g.fillStyle = '#5a4632'; g.fillRect(23, 18, 6, 3);
+      break;
+    case VEST:
+      g.fillStyle = '#4a5d3a';
+      g.beginPath(); g.moveTo(8, 8); g.lineTo(24, 8); g.lineTo(27, 14); g.lineTo(24, 27); g.lineTo(8, 27); g.lineTo(5, 14); g.closePath(); g.fill();
+      g.fillStyle = '#333f28'; g.fillRect(14, 8, 4, 19);
+      break;
+    case APPLE:
+      g.fillStyle = '#c62828';
+      g.beginPath(); g.arc(13, 18, 8, 0, 7); g.fill();
+      g.beginPath(); g.arc(20, 18, 8, 0, 7); g.fill();
+      g.strokeStyle = '#5d4037'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(16, 10); g.lineTo(17, 5); g.stroke();
+      g.fillStyle = '#66bb6a';
+      g.beginPath(); g.ellipse(21, 7, 4, 2, 0.6, 0, 7); g.fill();
       break;
   }
 }
@@ -1489,7 +1620,7 @@ function updatePlayer(dt) {
   const wasVy = player.vy, wasGround = player.onGround;
   collideEntity(player, dt);
   if (!wasGround && player.onGround && !mods.fly && !player.inWater && wasVy < -13) {
-    damagePlayer(Math.floor((-wasVy - 13) / 3) + 1, 'fall');
+    if (!mods.noFall) damagePlayer(Math.floor((-wasVy - 13) / 3) + 1, 'fall');
     hooks.sfx('land');
   }
   if (player.y < -12) {
@@ -1542,6 +1673,7 @@ function sfx(name) {
     case 'boom': mk('sawtooth', 120, 25, 0.5, 0.45); mk('square', 70, 20, 0.6, 0.3); break;
     case 'shotgun': mk('sawtooth', 180, 40, 0.3, 0.4); mk('square', 90, 30, 0.35, 0.3); break;
     case 'throw': mk('sine', 500, 200, 0.15, 0.12); break;
+    case 'fuse': mk('sawtooth', 900, 1400, 0.5, 0.08); break;
   }
 }
 
@@ -1785,7 +1917,7 @@ function initInput() {
     }
   });
   document.getElementById('btn-military').addEventListener('click', () => {
-    addItem(PISTOL, 1); addItem(RIFLE, 1); addItem(SHOTGUN, 1); addItem(AMMO, 64); addItem(TNT, 8); addItem(GRENADE, 4); addItem(MEDKIT, 2);
+    addItem(PISTOL, 1); addItem(RIFLE, 1); addItem(SHOTGUN, 1); addItem(SNIPER, 1); addItem(AMMO, 64); addItem(TNT, 8); addItem(GRENADE, 4); addItem(MEDKIT, 2); addItem(VEST, 1); addItem(DIAMOND_SWORD, 1);
     if (hotbar.indexOf(PISTOL) === -1) hotbar[6] = PISTOL;
     if (hotbar.indexOf(SHOTGUN) === -1) hotbar[7] = SHOTGUN;
     if (hotbar.indexOf(RIFLE) === -1) hotbar[8] = RIFLE;
@@ -1877,6 +2009,7 @@ function updateHUD(dt) {
       ' | Blick: ' + dir +
       ' | ' + (isNight() ? 'Nacht' : 'Tag') +
       ' | Mobs: ' + mobs.length +
+      ' | Kills: ' + (player.kills || 0) +
       (mods.creative ? ' | Kreativ' : '') + (mods.fly ? ' | Flug' : '');
   }
 }

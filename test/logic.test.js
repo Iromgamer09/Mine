@@ -13,7 +13,9 @@ const api = new Function(src + '\n;return {\n' +
   'mods, daylight, isNight, hash2, villageHouses, tracers, STONE, DIRT, SAND, LOG,\n' +
   'PLANK, STICK, SWORD, IRON, AMMO, PISTOL, RIFLE, MEAT, GRASS, WATER, AIR, SNOW, TNT,\n' +
   'COBBLE, GOLD_ORE, GOLD, SHOTGUN, GRENADE, MEDKIT, ITEMS, MOB_TYPES, LEAVES,\n' +
-  'throwGrenade, updateGrenades, grenades, explode, gameT: () => gameT, hooks\n};')();
+  'throwGrenade, updateGrenades, grenades, explode, gameT: () => gameT, hooks,\n' +
+  'GOLD_BLOCK, LAMP, WOOL, DIAMOND_ORE, DIAMOND, DIAMOND_SWORD, SNIPER, VEST, APPLE,\n' +
+  'MOD_DEFS, tryBreak, itemName, itemKind, damagePlayer, updatePlayer, hurtMob, removeMob, GLASS\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -452,6 +454,159 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   p.dead = false; p.hp = 5;
   api.eat();
   check('Medkit heilt um 20 (5 -> 25 max 20)', p.hp === 20, p.hp);
+}
+
+/* 31. Neue Bloecke Runde 3 */
+{
+  check('Goldblock definiert', api.itemName(api.GOLD_BLOCK) === 'Goldblock');
+  check('Lampe definiert', api.itemName(api.LAMP) === 'Lampe');
+  check('Wolle definiert', api.itemName(api.WOOL) === 'Wolle');
+  check('Diamanterz definiert', api.itemName(api.DIAMOND_ORE) === 'Diamanterz');
+  check('Lampe ist platzierbarer Block', api.itemKind(api.LAMP) === 'block');
+}
+
+/* 32. Diamanterz in sehr tiefer Erde */
+{
+  let dia = 0;
+  for (let cx = -4; cx <= 4; cx++) for (let cz = -4; cz <= 4; cz++) {
+    const b = api.genChunk(cx, cz);
+    for (let i = 0; i < b.length; i++) if (b[i] === api.DIAMOND_ORE) dia++;
+  }
+  check('Diamanterz generiert (unter Hoehe 7)', dia > 0, dia);
+}
+
+/* 33. Neue Items Runde 3 */
+{
+  check('Diamantschwert ist tool mit dmg 9', api.ITEMS[api.DIAMOND_SWORD].kind === 'tool' && api.ITEMS[api.DIAMOND_SWORD].dmg === 9);
+  check('Sniper ist gun mit dmg 12', api.ITEMS[api.SNIPER].kind === 'gun' && api.ITEMS[api.SNIPER].dmg === 12);
+  check('Sniper ist praezise (spread < 0.01)', api.ITEMS[api.SNIPER].spread < 0.01);
+  check('Schutzweste ist armor mit 40% Schutz', api.ITEMS[api.VEST].kind === 'armor' && api.ITEMS[api.VEST].reduce === 0.4);
+  check('Apfel ist food mit heal 4', api.ITEMS[api.APPLE].kind === 'food' && api.ITEMS[api.APPLE].heal === 4);
+}
+
+/* 34. Neue Rezepte Runde 3 */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  const craft = (outId, give, want) => {
+    for (const k in api.inv) delete api.inv[k];
+    for (const g of give) api.addItem(g[0], g[1]);
+    const r = api.RECIPES.find(x => x.out === outId);
+    return api.tryCraft(r) && (api.inv[outId] || 0) >= want;
+  };
+  check('Goldblock craftbar (9 Gold)', craft(api.GOLD_BLOCK, [[api.GOLD, 9]], 1));
+  {
+    for (const k in api.inv) delete api.inv[k];
+    api.addItem(api.GOLD_BLOCK, 1);
+    const rBack = api.RECIPES.find(x => x.out === api.GOLD && x.in[0][0] === api.GOLD_BLOCK);
+    check('Gold zurueck craftbar (1 Block = 9)', api.tryCraft(rBack) && (api.inv[api.GOLD] || 0) >= 9);
+  }
+  check('Lampe craftbar (Gold + Glas)', craft(api.LAMP, [[api.GOLD, 1], [api.GLASS, 1]], 1));
+  check('Wolle craftbar (3 Laub)', craft(api.WOOL, [[api.LEAVES, 3]], 1));
+  check('Diamant craftbar (3 Diamanterz)', craft(api.DIAMOND, [[api.DIAMOND_ORE, 3]], 1));
+  check('Diamantschwert craftbar', craft(api.DIAMOND_SWORD, [[api.DIAMOND, 2], [api.STICK, 1]], 1));
+  check('Sniper craftbar (4 Eisen + 2 Gold + 1 Diamant)', craft(api.SNIPER, [[api.IRON, 4], [api.GOLD, 2], [api.DIAMOND, 1]], 1));
+  check('Schutzweste craftbar (4 Eisen + 2 Wolle)', craft(api.VEST, [[api.IRON, 4], [api.WOOL, 2]], 1));
+}
+
+/* 35. Neue Tiere definiert & passiv */
+{
+  for (const t of ['cow', 'sheep', 'chicken']) {
+    check(t + ' definiert', !!api.MOB_TYPES[t]);
+    check(t + ' ist passiv', api.MOB_TYPES[t].hostile === false);
+  }
+  check('Kuh droppt Fleisch', api.MOB_TYPES.cow.drops[0][0] === api.MEAT);
+  check('Schaf droppt Wolle', api.MOB_TYPES.sheep.drops[0][0] === api.WOOL);
+}
+
+/* 36. Creeper explodiert in der Naehe */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  const p = api.player;
+  p.dead = false; p.hp = 20;
+  const before = api.chunks.size;
+  api.spawnMob('creeper', 10.5, 41, 10.5);
+  const c = api.mobs[api.mobs.length - 1];
+  p.x = 10.5; p.y = 40; p.z = 11.5;
+  let gone = false;
+  for (let i = 0; i < 200; i++) {
+    if (!api.updateMob(c, 0.016)) { gone = true; break; }
+  }
+  check('Creeper zündet und explodiert', gone && (c.hp <= 0 || !api.mobs.includes(c)));
+  check('Creeper-Explosion beschaedigt Spieler', p.hp < 20, p.hp);
+  api.mobs.length = 0;
+}
+
+/* 37. Schutzweste reduziert Schaden */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  for (const k in api.inv) delete api.inv[k];
+  const p = api.player;
+  p.dead = false; p.hp = 20;
+  api.damagePlayer(10, 'zombie');
+  const ohne = 20 - p.hp;
+  p.hp = 20; p.dead = false;
+  api.addItem(api.VEST, 1);
+  api.damagePlayer(10, 'zombie');
+  const mit = 20 - p.hp;
+  check('Schutzweste reduziert Schaden (40%)', ohne === 10 && mit === 6, ohne + ' vs ' + mit);
+  check('Schutzweste wird nicht verbraucht', (api.inv[api.VEST] || 0) === 1);
+  delete api.inv[api.VEST];
+}
+
+/* 38. Kein Fallschaden mit Mod */
+{
+  api.setState('playing');
+  api.mods.creative = false; api.mods.fly = false;
+  check('noFall-Mod vorhanden', api.MOD_DEFS.some(m => m.key === 'noFall'));
+  check('noFall-Mod standardmaessig aus', api.mods.noFall === false);
+  const p = api.player;
+  p.dead = false; p.hp = 20;
+  p.x = 30.5; p.z = 30.5;
+  let gy = 63;
+  while (gy > 0 && api.getBlock(30, gy, 30) === 0) gy--;
+  p.vx = 0; p.vy = 0; p.vz = 0;
+  api.mods.noFall = true;
+  p.y = gy + 9;
+  for (let i = 0; i < 120; i++) api.updatePlayer(0.05);
+  check('Kein Fallschaden mit noFall-Mod', p.hp === 20, p.hp);
+  api.mods.noFall = false;
+  p.hp = 20; p.dead = false; p.y = gy + 11; p.vy = 0;
+  for (let i = 0; i < 150; i++) api.updatePlayer(0.05);
+  check('Fallschaden ohne Mod', p.hp < 20, p.hp);
+  p.hp = 20; p.dead = false;
+}
+
+/* 39. Kills-Zaehler */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  const p = api.player;
+  p.kills = 0;
+  api.spawnMob('chicken', 60.5, 41, 60.5);
+  const ch = api.mobs[api.mobs.length - 1];
+  api.hurtMob(ch, 100, 0, 0);
+  check('Kill wird gezaehlt', p.kills === 1, p.kills);
+  api.mobs.length = 0;
+}
+
+/* 40. Apfel aus Laub */
+{
+  api.setState('playing');
+  api.mods.creative = false;
+  const p = api.player;
+  p.x = 20.5; p.y = 46; p.z = 20.5; p.yaw = 0; p.pitch = -1.5708; p.dead = false;
+  api.setBlock(20, 45, 20, api.LEAVES);
+  for (const k in api.inv) delete api.inv[k];
+  let got = false;
+  for (let i = 0; i < 80 && !got; i++) {
+    api.setBlock(20, 45, 20, api.LEAVES);
+    api.tryBreak();
+    if ((api.inv[api.APPLE] || 0) > 0) got = true;
+  }
+  check('Apfel droppt gelegentlich aus Laub', got);
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
