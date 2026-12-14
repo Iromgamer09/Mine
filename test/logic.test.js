@@ -16,7 +16,7 @@ const api = new Function(src + '\n;return {\n' +
   'throwGrenade, updateGrenades, grenades, explode, gameT: () => gameT, hooks,\n' +
   'GOLD_BLOCK, LAMP, WOOL, DIAMOND_ORE, DIAMOND, DIAMOND_SWORD, SNIPER, VEST, APPLE,\n' +
   'MOD_DEFS, tryBreak, itemName, itemKind, damagePlayer, updatePlayer, hurtMob, removeMob, GLASS,\n' +
-  'STONE_BRICK, PUMPKIN, ICE, BOW, ARROW, MG, RPG, ROCKET, SEA, countOf\n};')();
+  'STONE_BRICK, PUMPKIN, ICE, BOW, ARROW, MG, RPG, ROCKET, SEA, countOf, MOB_PARTS\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -719,6 +719,26 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   api.explode(bx + 0.5, by + 0.5, bz + 0.5);
   api.mods.bigBoom = false;
   check('grosse Explosion: Block bei Distanz 4 zerstoert', api.getBlock(bx, by, bz + 4) === api.AIR, api.getBlock(bx, by, bz + 4));
+}
+
+/* 49. Mob-Modelle: Gesicht & Beine (kein Horror-Look) */
+{
+  const types = Object.keys(api.MOB_TYPES);
+  let okParts = true, okEyes = true, okLegs = true;
+  for (const t of types) {
+    const parts = api.MOB_PARTS[t];
+    if (!parts || parts.length < 4) { okParts = false; continue; }
+    if (!parts.some(p => p.eye)) okEyes = false;
+    if (parts.filter(p => p.leg).length < 2) okLegs = false;
+  }
+  check('alle ' + types.length + ' Mob-Typen haben Modell-Teile', okParts);
+  check('alle Mobs haben Augen (freundlicher Look)', okEyes);
+  check('alle Mobs haben animierbare Beine', okLegs);
+  check('Zombie-Hemd ist freundliches Blau (nicht dunkelgrau)', (() => {
+    const shirt = api.MOB_PARTS.zombie[3];
+    return shirt.c[2] > 0.4;
+  })());
+  check('Spinne ist braun statt tiefschwarz', api.MOB_PARTS.spider[0].c[0] > 0.25);
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');

@@ -15,7 +15,7 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 - **Bäume & Dörfer**: zufällige Wälder und generierte Dörfer mit Häusern (Wände, Fenster, Türen, Dach)
 - **First-Person**: Maussteuerung (Pointer Lock), Springen, Schwimmen, Sprinten, Fallschaden
 - **Blöcke**: abbauen, setzen, 23 Blocktypen (inkl. Glas, Ziegel, Sandsäcke, Erze, Goldblock, Lampe, Wolle, Steinziegel, Kürbisse, Eis, TNT, Schnee, Bruchstein)
-- **Kreaturen**: Schweine, Kühe, Schafe & Hühner (neutral, droppen Fleisch/Wolle), Zombies (jagen dich nachts), Skelette (schießen aus der Distanz), Spinnen (flink!) und Creeper (zischen & explodieren in deiner Nähe!)
+- **Kreaturen**: Schweine, Kühe, Schafe & Hühner (neutral, droppen Fleisch/Wolle), Zombies (jagen dich nachts), Skelette (schießen aus der Distanz), Spinnen (flink!) und Creeper (zischen & explodieren in deiner Nähe!) – alle mit Augen, Gesichtern und Bein-Laufanimation
 - **Inventar & Items**: 9-Slot-Hotbar, Sammel-Inventar mit Item-Icons („Skins")
 - **Crafting**: Bretter, Stöcke, Schwert, Glas, Ziegel, Sandsäcke, Eisenbarren, Munition, Pistole, Sturmgewehr
 - **Waffen & Militär**: Schwert & Diamantschwert (Nahkampf), Pistole, Sturmgewehr, Maschinengewehr (Feuerwalze), Schrotflinte (6 Streuschüsse), Scharfschützengewehr (extrem präzise), Panzerfaust mit Raketen (explosive Projektile!), Bogen & Pfeile, Granaten (wurfbar), Schutzweste (-40% Schaden), Verbandskasten (+20 HP), Sandsäcke – Ausrüstung gibt's im Mods-Menü
@@ -77,7 +77,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-153 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler.
+158 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler.
 
 ## Technik
 
