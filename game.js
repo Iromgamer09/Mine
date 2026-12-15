@@ -576,6 +576,7 @@ function damagePlayer(d, src) {
   if (player.dead || mods.creative) return;
   if (state !== 'playing') return;
   if (src !== 'void' && (inv[VEST] || 0) > 0 && ITEMS[VEST].reduce) d = Math.max(1, Math.ceil(d * (1 - ITEMS[VEST].reduce)));
+  if (ench.prot > 0) d = Math.max(1, Math.round(d * (1 - 0.12 * ench.prot)));
   player.hp -= d;
   player.lastDmg = gameT;
   hooks.sfx('hurt');
@@ -797,6 +798,25 @@ function hurtMob(e, dmg, kx, kz) {
   return false;
 }
 
+/* ---------- Verzauberungen ---------- */
+const ENCH_DEFS = [
+  { key: 'sharp', name: 'Schaerfe', max: 3, cost: lvl => 2 + lvl * 2, desc: '+2 Nahkampf-Schaden pro Stufe' },
+  { key: 'prot',  name: 'Schutz',   max: 2, cost: lvl => 3 + lvl * 2, desc: '-12% erlittener Schaden pro Stufe' },
+];
+let ench = { sharp: 0, prot: 0 };
+function enchCost(def) { return def.cost(ench[def.key]); }
+function canEnchant(def) { return ench[def.key] < def.max && player.level >= enchCost(def); }
+function tryEnchant(key) {
+  const def = ENCH_DEFS.find(d => d.key === key);
+  if (!def || !canEnchant(def)) return false;
+  player.level -= enchCost(def);
+  player.xp = 0;
+  ench[def.key]++;
+  hooks.toast(def.name + ' ' + ench[def.key] + ' verzaubert!');
+  hooks.sfx('craft');
+  return true;
+}
+
 /* ---------- Partikel & Schadenszahlen ---------- */
 let particles = [];
 function spawnParticles(x, y, z, col, n, spread) {
@@ -899,7 +919,7 @@ function updateCrops(dt) {
     const expected = c.stage === 1 ? WHEAT1 : (c.stage === 2 ? WHEAT2 : WHEAT3);
     if (getBlock(c.x, c.y, c.z) !== expected) { crops.splice(i, 1); continue; }
     if (c.stage >= 3) continue;
-    c.t += dt;
+    c.t += dt * (isRaining() ? 2 : 1);
     if (c.t >= CROP_TIME) {
       c.t = 0;
       c.stage++;
@@ -1299,6 +1319,7 @@ function shootGun(item) {
 function meleeAttack(dmg, range) {
   if (meleeCd > 0) return false;
   meleeCd = 0.35;
+  dmg += ench.sharp * 2;
   const o = eyePos(), d = playerDir();
   const mb = raycastMobs(o, d, range);
   if (mb) {
@@ -1401,6 +1422,60 @@ function primaryAction() {
   tryBreak();
 }
 
+/* ---------- Wetter ---------- */
+let weather = 'clear';
+let weatherT = 90 + Math.random() * 120;
+let thunderT = 0;
+let rainSpawnT = 0;
+let weatherDrops = [];
+function isRaining() { return weather === 'rain'; }
+function isSnowyAt(x, z) { return height(Math.floor(x), Math.floor(z)) >= 40; }
+function updateWeather(dt) {
+  weatherT -= dt;
+  if (weatherT <= 0) {
+    if (weather === 'clear') {
+      weather = 'rain';
+      weatherT = 40 + Math.random() * 60;
+      hooks.toast(isSnowyAt(player.x, player.z) ? 'Es beginnt zu schneien!' : 'Es beginnt zu regnen!');
+    } else {
+      weather = 'clear';
+      weatherT = 120 + Math.random() * 180;
+    }
+  }
+  if (weather !== 'rain') { weatherDrops.length = 0; return; }
+  thunderT -= dt;
+  if (thunderT <= 0) { thunderT = 20 + Math.random() * 40; hooks.sfx('boom'); }
+  const snow = isSnowyAt(player.x, player.z);
+  rainSpawnT += dt * (snow ? 25 : 45);
+  while (rainSpawnT >= 1) {
+    rainSpawnT -= 1;
+    weatherDrops.push({
+      x: player.x + (Math.random() - 0.5) * 24,
+      y: Math.min(HEIGHT + 4, player.y + 8 + Math.random() * 4),
+      z: player.z + (Math.random() - 0.5) * 24,
+      ttl: 4, snow,
+    });
+  }
+}
+function updateWeatherDrops(dt) {
+  for (let i = weatherDrops.length - 1; i >= 0; i--) {
+    const d = weatherDrops[i];
+    d.ttl -= dt;
+    if (d.ttl <= 0) { weatherDrops.splice(i, 1); continue; }
+    let fall = (d.snow ? 4 : 20) * dt;
+    let ny = d.y;
+    let hit = false;
+    while (fall > 0) {
+      const step = Math.min(fall, 0.45);
+      ny -= step;
+      fall -= step;
+      if (isSolid(getBlock(Math.floor(d.x), Math.floor(ny), Math.floor(d.z)))) { hit = true; break; }
+    }
+    if (hit) { weatherDrops.splice(i, 1); continue; }
+    d.y = ny;
+  }
+}
+
 /* ---------- Tag/Nacht ---------- */
 let wasNight = false;
 function updateDayNight(dt) {
@@ -1442,7 +1517,7 @@ function saveAll() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       inv, hotbar, sel, mods, settings, hp: player.hp,
-      xp: player.xp, level: player.level,
+      xp: player.xp, level: player.level, ench,
       px: player.x, py: player.y, pz: player.z, yaw: player.yaw, pitch: player.pitch,
     }));
     localStorage.setItem(SAVE_KEY + '_chests', JSON.stringify(chests));
@@ -1481,6 +1556,12 @@ function loadAll() {
       if (typeof s.hp === 'number' && s.hp > 0) player.hp = Math.min(player.maxHp, s.hp);
       if (typeof s.xp === 'number' && s.xp >= 0) player.xp = s.xp;
       if (typeof s.level === 'number' && s.level >= 0) player.level = s.level;
+      if (s.ench && typeof s.ench === 'object') {
+        for (const def of ENCH_DEFS) {
+          const v = s.ench[def.key];
+          if (typeof v === 'number' && v >= 0 && v <= def.max) ench[def.key] = v;
+        }
+      }
       if (typeof s.px === 'number') {
         player.x = s.px; player.y = s.py; player.z = s.pz;
         player.yaw = s.yaw || 0; player.pitch = s.pitch || 0;
@@ -2162,10 +2243,11 @@ function resize() {
 
 function render() {
   resize();
-  const light = daylight();
-  const dayMix = (light - 0.42) / 0.58;
+  const wMul = isRaining() ? 0.72 : 1;
+  const light = daylight() * wMul;
+  const dayMix = Math.max(0, (light - 0.42) / 0.58);
   const sky = [0.03 + 0.44 * dayMix, 0.05 + 0.62 * dayMix, 0.09 + 0.91 * dayMix];
-  let fogC = sky, fogNear = settings.dist * 16 * 0.55, fogFar = settings.dist * 16 - 6;
+  let fogC = sky, fogNear = settings.dist * 16 * 0.55, fogFar = (settings.dist * 16 - 6) * (isRaining() ? 0.65 : 1);
   if (underwater) { fogC = [0.05, 0.18, 0.42]; fogNear = 2; fogFar = 20; }
   gl.clearColor(fogC[0], fogC[1], fogC[2], 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -2315,6 +2397,16 @@ function render() {
     const bob = Math.sin(gameT * 4 + o.phase) * 0.05;
     gl.uniform3f(locM.uColor, 0.35, 0.9, 0.2);
     gl.uniformMatrix4fv(locM.uMat, false, mMul(mTrans(o.x, o.y + 0.1 + bob, o.z), mScale(0.13, 0.13, 0.13)));
+    gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
+  }
+  for (const d of weatherDrops) {
+    if (d.snow) {
+      gl.uniform3f(locM.uColor, 0.95, 0.95, 1);
+      gl.uniformMatrix4fv(locM.uMat, false, mMul(mTrans(d.x, d.y, d.z), mScale(0.08, 0.08, 0.08)));
+    } else {
+      gl.uniform3f(locM.uColor, 0.45, 0.55, 0.8);
+      gl.uniformMatrix4fv(locM.uMat, false, mMul(mTrans(d.x, d.y, d.z), mScale(0.03, 0.22, 0.03)));
+    }
     gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
   }
   for (const p of particles) {
@@ -2568,6 +2660,35 @@ function refreshInv() {
         hooks.sfx('craft');
         toast(itemName(r.out) + ' hergestellt');
         refreshInv(); refreshHotbar(); saveAll();
+      }
+    });
+    row.appendChild(out); row.appendChild(ing); row.appendChild(btn);
+    list.appendChild(row);
+  }
+
+  const romans = ['I', 'II', 'III'];
+  for (const def of ENCH_DEFS) {
+    const row = document.createElement('div');
+    row.className = 'craft-row';
+    const out = document.createElement('div');
+    out.className = 'out';
+    const lvlSpan = document.createElement('span');
+    lvlSpan.textContent = def.name + ' ' + (ench[def.key] > 0 ? romans[ench[def.key] - 1] : '') + (ench[def.key] < def.max ? ' -> ' + romans[ench[def.key]] : ' (max)');
+    lvlSpan.title = def.desc;
+    out.appendChild(lvlSpan);
+    const ing = document.createElement('div');
+    ing.className = 'ing';
+    const cost = document.createElement('span');
+    cost.textContent = ench[def.key] < def.max ? (enchCost(def) + ' Level') : '-';
+    if (!canEnchant(def) && ench[def.key] < def.max) cost.className = 'lack';
+    ing.appendChild(cost);
+    const btn = document.createElement('button');
+    btn.textContent = 'Verzaubern';
+    btn.disabled = !canEnchant(def);
+    btn.addEventListener('click', () => {
+      if (tryEnchant(def.key)) {
+        toast(def.name + ' ' + ench[def.key] + ' aktiv');
+        refreshInv(); saveAll();
       }
     });
     row.appendChild(out); row.appendChild(ing); row.appendChild(btn);
@@ -3088,6 +3209,8 @@ function loop(ts) {
   last = ts;
   gameT += dt;
   updateDayNight(dt);
+  updateWeather(dt);
+  updateWeatherDrops(dt);
   gunCd = Math.max(0, gunCd - dt);
   meleeCd = Math.max(0, meleeCd - dt);
 

@@ -97,7 +97,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-240 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse, Höhlensysteme, Lavaseen, Obsidian), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops, XP-System (Level-Ups, Erz-XP), XP-Orbs (Splitter, Magnet-Anziehung, Einsammeln), Höhlen-Spawnpunkte, Farmen (Pflanzen, Wachstumsstufen, Ernten, Brot).
+253 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse, Höhlensysteme, Lavaseen, Obsidian), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops, XP-System (Level-Ups, Erz-XP), XP-Orbs (Splitter, Magnet-Anziehung, Einsammeln), Höhlen-Spawnpunkte, Farmen (Pflanzen, Wachstumsstufen, Ernten, Brot), Wetter (Regen/Schnee/Tropfen-Kollision), Verzauberungen (Kosten, Schärfe-Schaden, Schutz-Reduktion).
 
 ## XP-System
 
@@ -109,9 +109,21 @@ npm test
 ## Farmen
 
 - **Anpflanzen:** Grasblöcke droppen manchmal Weizensamen; mit Samen rechtsklick auf Gras/Erde -> Ackerboden + Weizen
-- **Wachsen:** Weizen durchläuft 3 Stufen (jung -> wachsend -> reif goldgelb), je ~30 s
+- **Wachsen:** Weizen durchläuft 3 Stufen (jung -> wachsend -> reif goldgelb), je ~30 s – Regen verdoppelt das Wachstum
 - **Ernten:** Reifer Weizen droppt Weizen + Samen; junger Weizen nur Samen
 - **Brot:** 3 Weizen -> 1 Brot (heilt 5 HP); Dorfbewohner kaufen 6 Weizen für 1 Gold
+
+## Wetter
+
+- Wechsel zwischen klar und Niederschlag (Regen bzw. Schnee ab Höhe 40)
+- Regen: dunklerer Himmel, kürzere Sichtweite, Tropfen-Partikel, Donnergrollen
+- Schnee: weiße Flocken in Schneebergen
+
+## Verzauberungen (im Inventar, kostet XP-Level)
+
+- **Schärfe I–III:** +2 Nahkampf-Schaden pro Stufe (Kosten: 2/4/6 Level)
+- **Schutz I–II:** −12 % erlittener Schaden pro Stufe (Kosten: 3/5 Level)
+- Verzauberungen bleiben beim Tod erhalten und werden gespeichert
 
 ## Lava & Obsidian
 

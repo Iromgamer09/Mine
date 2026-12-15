@@ -24,7 +24,9 @@ const api = new Function(src + '\n;return {\n' +
   'frustumPlanes, boxInFrustum, particles, spawnParticles, updateParticles, dmgTexts, spawnDmgText, BLOCKS, cave3,\n' +
   'LAVA, OBSIDIAN, findCaveSpot, addXp, xpToNext, ORE_XP,\n' +
   'orbs, spawnOrbs, updateOrbs, crops, updateCrops, CROP_TIME,\n' +
-  'SEEDS, WHEAT, BREAD, WHEAT1, WHEAT2, WHEAT3, FARMLAND, GRASS, DIRT\n};')();
+  'SEEDS, WHEAT, BREAD, WHEAT1, WHEAT2, WHEAT3, FARMLAND, GRASS, DIRT,\n' +
+  'isRaining, updateWeather, updateWeatherDrops, weatherDrops, setWeather: v => { weather = v; }, isSnowyAt,\n' +
+  'ENCH_DEFS, ench, tryEnchant, canEnchant, enchCost, meleeCd: () => meleeCd\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -1155,6 +1157,81 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   check('Brot-Rezept: 3 Weizen -> Brot', !!bread && api.tryCraft(bread) && api.countOf(api.BREAD) >= 1);
   api.setBlock(80, 44, 80, api.AIR);
   p.pitch = 0;
+}
+
+/* 74. Wetter */
+{
+  const p = api.player;
+  p.x = 80.5; p.y = 45; p.z = 80.5; p.dead = false;
+  api.setState('playing');
+  api.setWeather('clear');
+  check('Klar-Wetter: isRaining false', api.isRaining() === false);
+  api.setWeather('rain');
+  check('Regen-Wetter: isRaining true', api.isRaining() === true);
+  api.updateWeather(0.05);
+  check('Regen erzeugt Tropfen um den Spieler', api.weatherDrops.length > 0, api.weatherDrops.length);
+  const n0 = api.weatherDrops.length;
+  api.updateWeatherDrops(0.1);
+  check('Tropfen fallen nach unten', api.weatherDrops.every(d => d.y < p.y + 13));
+  api.setBlock(82, 47, 82, api.STONE);
+  api.setBlock(82, 48, 82, api.STONE);
+  api.setBlock(82, 49, 82, api.STONE);
+  api.setBlock(82, 50, 82, api.STONE);
+  api.weatherDrops.length = 0;
+  api.weatherDrops.push({ x: 82.5, y: 50.5, z: 82.5, ttl: 4, snow: false });
+  api.updateWeatherDrops(0.2);
+  check('Tropfen verschwinden im Boden', api.weatherDrops.length === 0, api.weatherDrops.length);
+  api.setBlock(82, 47, 82, api.AIR); api.setBlock(82, 48, 82, api.AIR);
+  api.setBlock(82, 49, 82, api.AIR); api.setBlock(82, 50, 82, api.AIR);
+  check('isSnowyAt: Schnee ab Hoehe 40', api.isSnowyAt(80.5, 80.5) === (api.height(80, 80) >= 40));
+  check('Regen beschleunigt Crop-Wachstum', (() => {
+    api.setBlock(80, 44, 80, api.GRASS);
+    api.setBlock(80, 45, 80, api.WHEAT1);
+    api.crops.length = 0;
+    api.crops.push({ x: 80, y: 45, z: 80, stage: 1, t: 0 });
+    api.setWeather('rain');
+    api.updateCrops(api.CROP_TIME / 2 + 0.1);
+    const ok = api.getBlock(80, 45, 80) === api.WHEAT2;
+    api.setWeather('clear');
+    api.updateCrops(0.05);
+    api.setBlock(80, 44, 80, api.AIR); api.setBlock(80, 45, 80, api.AIR);
+    return ok;
+  })());
+  api.crops.length = 0;
+  api.setWeather('clear');
+}
+
+/* 75. Verzauberungen */
+{
+  const p = api.player;
+  api.setState('playing');
+  api.mods.creative = false;
+  p.dead = false;
+  p.x = 80.5; p.y = 45; p.z = 80.5;
+  p.yaw = -Math.PI / 2; p.pitch = 0;
+  api.ench.sharp = 0; api.ench.prot = 0;
+  p.hp = 20; p.level = 5; p.xp = 0;
+  const sharpDef = api.ENCH_DEFS.find(d => d.key === 'sharp');
+  check('Schaerfe I kostet 2 Level', api.enchCost(sharpDef) === 2, api.enchCost(sharpDef));
+  check('Schaerfe I verzaubern', api.tryEnchant('sharp') === true && api.ench.sharp === 1 && p.level === 3, p.level);
+  check('Schaerfe II nicht bezahlbar (3 Level < 4)', api.canEnchant(sharpDef) === false && api.tryEnchant('sharp') === false && p.level === 3);
+  p.level = 10;
+  check('Schutz I verzaubern', api.tryEnchant('prot') === true && api.ench.prot === 1 && p.level === 7, p.level);
+  p.hp = 20;
+  api.damagePlayer(10, 'zombie');
+  check('Schutz I reduziert Schaden um 12%', p.hp === 11, p.hp);
+  p.hp = 20;
+  const z = api.MOB_TYPES.zombie;
+  api.orbs.length = 0;
+  api.spawnMob('zombie', 82.5, 45, 80.5);
+  const mob = api.mobs[api.mobs.length - 1];
+  const hpBefore = mob.hp;
+  api.advanceGuns(1);
+  api.meleeAttack(5, 3.2);
+  check('Schaerfe I erhoehht Nahkampfschaden um 2', mob.hp === hpBefore - 7, (hpBefore - mob.hp));
+  api.mobs.length = 0;
+  api.ench.sharp = 0; api.ench.prot = 0;
+  p.hp = 20; p.level = 0;
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
