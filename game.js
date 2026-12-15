@@ -16,7 +16,7 @@ const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, SAND = 4, LOG = 5, LEAVES = 6, WA
 const PLANK = 8, BRICK = 9, GLASS = 10, IRON_ORE = 11, SANDBAG = 12, SNOW = 13, TNT = 14;
 const COBBLE = 15, GOLD_ORE = 16, GOLD_BLOCK = 17, LAMP = 18, WOOL = 19, DIAMOND_ORE = 20;
 const STONE_BRICK = 21, PUMPKIN = 22, ICE = 23;
-const CHEST = 24, DOOR = 25, DOOR_OPEN = 26;
+const CHEST = 24, DOOR = 25, DOOR_OPEN = 26, BED = 27;
 
 const BLOCKS = {
   [GRASS]:    { name: 'Gras',      tiles: [1, 1, 2, 0, 1, 1],          drop: DIRT },
@@ -45,6 +45,7 @@ const BLOCKS = {
   [CHEST]:    { name: 'Kiste',     tiles: [25, 25, 25, 25, 25, 25],    drop: CHEST },
   [DOOR]:     { name: 'Tuer',      tiles: [26, 26, 26, 26, 26, 26],    drop: DOOR },
   [DOOR_OPEN]:{ name: 'Tuer (offen)', tiles: [27, 27, 27, 27, 27, 27],  drop: DOOR },
+  [BED]:      { name: 'Bett',      tiles: [28, 28, 28, 28, 28, 28],    drop: BED },
 };
 
 /* ---------- Items (id >= 100) ---------- */
@@ -108,6 +109,7 @@ const RECIPES = [
   { out: GOLD,  n: 9, in: [[GOLD_BLOCK, 1]] },
   { out: LAMP,  n: 1, in: [[GOLD, 1], [GLASS, 1]] },
   { out: WOOL,  n: 1, in: [[LEAVES, 3]] },
+  { out: BED,   n: 1, in: [[WOOL, 3], [PLANK, 3]] },
   { out: DIAMOND, n: 1, in: [[DIAMOND_ORE, 3]] },
   { out: DIAMOND_SWORD, n: 1, in: [[DIAMOND, 2], [STICK, 1]] },
   { out: SNIPER, n: 1, in: [[IRON, 4], [GOLD, 2], [DIAMOND, 1]] },
@@ -472,6 +474,7 @@ const player = {
   x: 8.5, y: 40, z: 8.5, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
   w: 0.3, h: 1.8, eye: 1.62, onGround: false, hitWall: false,
   hp: 20, maxHp: 20, dead: false, lastDmg: -99, inWater: false,
+  hunger: 20, air: 10,
 };
 let spawnPoint = { x: 8.5, y: 40, z: 8.5 };
 
@@ -485,8 +488,19 @@ function damagePlayer(d, src) {
   if (player.hp <= 0) {
     player.hp = 0;
     player.dead = true;
+    dropAllItems();
     hooks.death();
   }
+}
+
+function dropAllItems() {
+  for (const key of Object.keys(inv)) {
+    const n = inv[key];
+    if (n > 0) spawnDrop(+key, n, player.x, player.y + 0.6, player.z);
+    delete inv[key];
+  }
+  for (let i = 0; i < 9; i++) hotbar[i] = null;
+  saveAll();
 }
 
 function findSpawn() {
@@ -969,6 +983,7 @@ function raycastMobs(o, d, maxDist) {
 }
 
 let grenades = [];
+let hungerT = 0, starveT = 0, drownT = 0;
 function throwGrenade() {
   if (!takeItem(GRENADE, 1)) {
     hooks.toast('Keine Granaten! (Crafting: 1 Eisen + 2 Munition = 2)');
@@ -1112,9 +1127,10 @@ function tryPlace() {
 function eat() {
   const item = hotbar[sel];
   if (itemKind(item) !== 'food') return;
-  if (player.hp >= player.maxHp) { hooks.toast('Gesundheit bereits voll'); return; }
+  if (player.hp >= player.maxHp && player.hunger >= 20) { hooks.toast('Kein Hunger, keine Wunden'); return; }
   if (!takeItem(item, 1)) return;
   player.hp = Math.min(player.maxHp, player.hp + ITEMS[item].heal);
+  player.hunger = Math.min(20, player.hunger + Math.ceil(ITEMS[item].heal / 2));
   hooks.sfx('eat');
 }
 
@@ -1238,7 +1254,7 @@ function clickInvHotbar(i) {
   refreshHotbar();
   saveAll();
 }
-let hotbarEl, healthEl, ammoEl, infoEl, toastEl, waterEl, crossEl;
+let hotbarEl, healthEl, hungerEl, airEl, armorEl, ammoEl, infoEl, toastEl, waterEl, crossEl;
 let mouseBtn = -1, actT = 0, toastT = 0, hitT = 0, saveT = 6;
 let last = 0, fps = 0, fpsC = 0, fpsT = 0, infoT = 0;
 const keys = {};
@@ -1359,6 +1375,12 @@ function makeAtlas() {
     if (dEdge) put(27, x, y, 168, 122, 72, 255);
     else if (y === 0 || y === 15) put(27, x, y, 150, 108, 62, 255);
     else put(27, x, y, 0, 0, 0, 0);
+    n = rnd(28, x, y) * 10 - 5;
+    const bFrame = (y < 2 || y > 13);
+    if (bFrame) put(28, x, y, 150 + n, 108 + n, 62 + n);
+    else if (y < 6) put(28, x, y, 238 + n, 238 + n, 232 + n);
+    else put(28, x, y, 178 + n, 32 + n * 0.4, 38 + n * 0.3);
+    if (!bFrame && y === 6) put(28, x, y, 150, 24, 30);
   }
   g.putImageData(img, 0, 0);
   return cv;
@@ -1938,8 +1960,29 @@ function updatePlayer(dt) {
       damagePlayer(100, 'void');
     }
   }
-  if (!mods.creative && player.hp < player.maxHp && gameT - player.lastDmg > 6) {
+  if (!mods.creative && player.hunger >= 18 && player.hp < player.maxHp && gameT - player.lastDmg > 6) {
     player.hp = Math.min(player.maxHp, player.hp + dt * 0.6);
+  }
+  if (!mods.creative) {
+    hungerT += dt;
+    if (hungerT >= 25) { hungerT = 0; player.hunger = Math.max(0, player.hunger - 1); }
+    if (player.hunger <= 0) {
+      starveT += dt;
+      if (starveT >= 4) { starveT = 0; if (player.hp > 2) damagePlayer(1, 'hunger'); }
+    }
+    if (underwater) {
+      player.air = Math.max(0, player.air - dt);
+      if (player.air <= 0) {
+        drownT += dt;
+        if (drownT >= 1) { drownT = 0; damagePlayer(2, 'drown'); }
+      }
+    } else {
+      player.air = Math.min(10, player.air + dt * 4);
+      drownT = 0;
+    }
+  } else {
+    player.hunger = 20;
+    player.air = 10;
   }
 }
 
@@ -2333,6 +2376,18 @@ function doAction(btn) {
     if (hit && hit.id === DOOR) { setBlock(hit.x, hit.y, hit.z, DOOR_OPEN); hooks.sfx('door'); mouseBtn = -1; return; }
     if (hit && hit.id === DOOR_OPEN) { setBlock(hit.x, hit.y, hit.z, DOOR); hooks.sfx('door'); mouseBtn = -1; return; }
     if (hit && hit.id === CHEST) { mouseBtn = -1; openChestUI(hit.x, hit.y, hit.z); return; }
+    if (hit && hit.id === BED) {
+      mouseBtn = -1;
+      if (isNight()) {
+        dayT = 0.06;
+        hooks.sfx('door');
+        hooks.toast('Du hast geschlafen - Guten Morgen!');
+        saveAll();
+      } else {
+        hooks.toast('Du kannst nur nachts schlafen');
+      }
+      return;
+    }
     if (item && itemKind(item) === 'gun') { shootGun(item); return; }
     if (item && itemKind(item) === 'throw') { throwGrenade(); return; }
     if (item && itemKind(item) === 'food') { eat(); return; }
@@ -2434,36 +2489,84 @@ const HEART = [
   [0, 0, 0, 1, 2, 1, 0, 0, 0],
   [0, 0, 0, 0, 1, 0, 0, 0, 0],
 ];
-let heartCvs = [], lastHpShown = -1;
-function drawHeart(cv, mode) {
+const DRUM = [
+  [0, 1, 1, 1, 1, 1, 0, 0, 0],
+  [1, 2, 2, 2, 2, 2, 1, 0, 0],
+  [1, 2, 3, 2, 2, 2, 1, 0, 0],
+  [1, 2, 2, 2, 2, 2, 1, 0, 0],
+  [0, 1, 2, 2, 2, 1, 0, 0, 0],
+  [0, 0, 1, 2, 3, 1, 0, 0, 0],
+  [0, 0, 1, 3, 3, 1, 0, 0, 0],
+  [0, 0, 0, 1, 3, 1, 0, 0, 0],
+  [0, 0, 0, 1, 1, 0, 0, 0, 0],
+];
+const BUBBLE = [
+  [0, 0, 0, 1, 1, 1, 0, 0, 0],
+  [0, 1, 1, 2, 2, 2, 1, 0, 0],
+  [0, 1, 2, 3, 2, 2, 2, 1, 0],
+  [0, 1, 2, 2, 2, 2, 2, 1, 0],
+  [0, 1, 2, 2, 2, 2, 2, 1, 0],
+  [0, 1, 2, 2, 2, 2, 2, 1, 0],
+  [0, 1, 2, 2, 2, 2, 2, 1, 0],
+  [0, 1, 1, 2, 2, 2, 1, 1, 0],
+  [0, 0, 0, 1, 1, 1, 0, 0, 0],
+];
+const ARMOR = [
+  [1, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 1, 0, 0, 0, 0, 0, 1, 1],
+  [1, 2, 1, 1, 1, 1, 1, 2, 1],
+  [1, 2, 2, 2, 2, 2, 2, 2, 1],
+  [1, 2, 2, 2, 2, 2, 2, 2, 1],
+  [0, 1, 2, 2, 2, 2, 2, 1, 0],
+  [0, 1, 2, 2, 2, 2, 2, 1, 0],
+  [0, 0, 1, 2, 2, 2, 1, 0, 0],
+  [0, 0, 0, 1, 1, 1, 0, 0, 0],
+];
+const ICON_PALETTES = {
+  heart: { 1: '#1b0b0b', 2: '#e02222', 3: '#ff8a80' },
+  drum: { 1: '#3a2410', 2: '#b5651d', 3: '#e8e8e8' },
+  bubble: { 1: '#3a6fb8', 2: '#7fb2ff', 3: '#ffffff' },
+  armor: { 1: '#3a3a3a', 2: '#c8c8ce', 3: '#ffffff' },
+};
+let heartCvs = [], drumCvs = [], bubbleCvs = [], armorCvs = [];
+let lastHpShown = -1, lastHungerShown = -1, lastAirShown = -1, lastArmorShown = -1;
+function drawIcon(cv, pat, pal, mode, offColor) {
   if (!cv) return;
   const g = cv.getContext('2d');
   g.clearRect(0, 0, 9, 9);
-  for (let y = 0; y < HEART.length; y++) {
+  for (let y = 0; y < pat.length; y++) {
     for (let x = 0; x < 9; x++) {
-      const v = HEART[y][x];
+      const v = pat[y][x];
       if (!v) continue;
-      let col = '#1b0b0b';
-      if (v === 2) {
-        if (mode === 0 || (mode === 1 && x > 4)) col = '#4a3030';
-        else col = (x <= 2 && y <= 2) ? '#ff8a80' : '#e02222';
+      let col = pal[v] || pal[2];
+      if (v === 2 || v === 3) {
+        if (mode === 0 || (mode === 1 && x > 4)) col = offColor;
       }
       g.fillStyle = col;
       g.fillRect(x, y, 1, 1);
     }
   }
 }
-function buildHearts() {
-  healthEl.innerHTML = '';
-  heartCvs = [];
-  for (let i = 0; i < 10; i++) {
+function drawHeart(cv, mode) {
+  drawIcon(cv, HEART, ICON_PALETTES.heart, mode, '#4a3030');
+}
+function buildIconRow(el, n, cls, store) {
+  el.innerHTML = '';
+  store.length = 0;
+  for (let i = 0; i < n; i++) {
     const cv = document.createElement('canvas');
     cv.width = 9; cv.height = 9;
-    cv.className = 'heart';
-    healthEl.appendChild(cv);
-    heartCvs.push(cv);
+    cv.className = cls;
+    el.appendChild(cv);
+    store.push(cv);
   }
-  lastHpShown = -1;
+}
+function buildHearts() {
+  buildIconRow(healthEl, 10, 'heart', heartCvs);
+  buildIconRow(hungerEl, 10, 'heart', drumCvs);
+  buildIconRow(airEl, 10, 'heart', bubbleCvs);
+  buildIconRow(armorEl, 10, 'heart', armorCvs);
+  lastHpShown = -1; lastHungerShown = -1; lastAirShown = -1; lastArmorShown = -1;
 }
 function updateHUD(dt) {
   toastT -= dt;
@@ -2477,6 +2580,30 @@ function updateHUD(dt) {
       const mode = player.hp >= (i + 1) * 2 ? 2 : (player.hp === i * 2 + 1 ? 1 : 0);
       drawHeart(heartCvs[i], mode);
     }
+  }
+  const hunger = Math.floor(player.hunger);
+  if (hunger !== lastHungerShown) {
+    lastHungerShown = hunger;
+    for (let i = 0; i < 10; i++) {
+      const mode = hunger >= (i + 1) * 2 ? 2 : (hunger === i * 2 + 1 ? 1 : 0);
+      drawIcon(drumCvs[i], DRUM, ICON_PALETTES.drum, mode, '#4a3a30');
+    }
+  }
+  const showAir = underwater || player.air < 9.9;
+  airEl.style.display = showAir ? 'flex' : 'none';
+  const air = Math.ceil(player.air);
+  if (showAir && air !== lastAirShown) {
+    lastAirShown = air;
+    for (let i = 0; i < 10; i++) {
+      const mode = air >= (i + 1) * 1 ? 2 : 0;
+      drawIcon(bubbleCvs[9 - i], BUBBLE, ICON_PALETTES.bubble, mode, 'rgba(0,0,0,0)');
+    }
+  }
+  const armor = (inv[VEST] || 0) > 0 ? 20 : 0;
+  armorEl.style.display = armor > 0 ? 'flex' : 'none';
+  if (armor !== lastArmorShown) {
+    lastArmorShown = armor;
+    for (let i = 0; i < 10; i++) drawIcon(armorCvs[i], ARMOR, ICON_PALETTES.armor, armor > 0 ? 2 : 0, 'rgba(0,0,0,0)');
   }
 
   const item = hotbar[sel];
@@ -2591,6 +2718,9 @@ function boot() {
   deathScreen = document.getElementById('death-screen');
   hotbarEl = document.getElementById('hotbar');
   healthEl = document.getElementById('health');
+  hungerEl = document.getElementById('hunger');
+  airEl = document.getElementById('air');
+  armorEl = document.getElementById('armor');
   ammoEl = document.getElementById('ammo-hud');
   infoEl = document.getElementById('info');
   toastEl = document.getElementById('toast');

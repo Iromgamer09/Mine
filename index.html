@@ -31,11 +31,15 @@
   .slot .num { position: absolute; top: 1px; left: 4px; font-size: 10px; color: rgba(255,255,255,0.7); pointer-events: none; }
   .slot .cnt { position: absolute; bottom: 1px; right: 4px; font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; pointer-events: none; }
 
-  #health {
-    position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%);
-    display: flex; gap: 1px; z-index: 5; pointer-events: none;
+  #health, #hunger, #armor, #air {
+    position: fixed; bottom: 70px; display: flex; gap: 1px;
+    z-index: 5; pointer-events: none; width: 214px;
   }
-  #health .heart { width: 20px; height: 20px; image-rendering: pixelated; }
+  #health { left: calc(50% - 212px); }
+  #hunger { right: calc(50% - 212px); justify-content: flex-end; }
+  #armor { left: calc(50% - 212px); bottom: 94px; display: none; }
+  #air { right: calc(50% - 212px); bottom: 94px; justify-content: flex-end; display: none; }
+  #health .heart, #hunger .heart, #armor .heart, #air .heart { width: 20px; height: 20px; image-rendering: pixelated; }
   #ammo-hud {
     position: fixed; right: 18px; bottom: 18px; color: #fff; font-size: 18px; font-weight: 600;
     text-shadow: 0 1px 3px #000; z-index: 5; pointer-events: none; text-align: right;
@@ -142,6 +146,9 @@
 <div id="water-overlay"></div>
 <div id="crosshair">+</div>
 <div id="health"></div>
+<div id="hunger"></div>
+<div id="armor"></div>
+<div id="air"></div>
 <div id="ammo-hud"></div>
 <div id="hotbar"></div>
 <div id="info"></div>

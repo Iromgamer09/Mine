@@ -19,7 +19,7 @@ const api = new Function(src + '\n;return {\n' +
   'STONE_BRICK, PUMPKIN, ICE, BOW, ARROW, MG, RPG, ROCKET, SEA, countOf, MOB_PARTS,\n' +
   'CHEST, DOOR, DOOR_OPEN, chests, chestKeyOf, chestPutFromPlayer, chestTakeToPlayer,\n' +
   'chestGet, chestContentsToPlayer, drops, spawnDrop, updateDrops, dropColor, isSolid, isOpaque, doAction,\n' +
-  'TRADES, doTrade, mouseBtnState: () => mouseBtn\n};')();
+  'TRADES, doTrade, mouseBtnState: () => mouseBtn, BED, dayT: () => dayT, setDay: v => { dayT = v; }\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -856,12 +856,78 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   check('doAction(2) setzt Maustaste zurueck (kein Dauer-Feuer)', api.mouseBtnState() === -1);
   const p = api.player;
   p.x = 80.5; p.y = 45; p.z = 80.5; p.dead = false;
+  p.yaw = -Math.PI / 2; p.pitch = 0;
   const bx = 82, by = 46, bz = 80;
   api.setBlock(bx, by, bz, api.DOOR);
   api.setBlock(bx, by + 1, bz, api.AIR);
   api.doAction(2);
-  check('Rechtsklick oeffnet Tuer (auch bei gehaltener Maustaste)', api.mouseBtnState() === -1);
+  check('Rechtsklick oeffnet Tuer (auch bei gehaltener Maustaste)', api.mouseBtnState() === -1 && api.getBlock(bx, by, bz) === api.DOOR_OPEN);
   api.setBlock(bx, by, bz, api.AIR);
+}
+
+/* 59. Hunger & Essen */
+{
+  const p = api.player;
+  check('Spieler hat Hunger-Wert', typeof p.hunger === 'number' && p.hunger >= 0 && p.hunger <= 20, p.hunger);
+  p.dead = false; p.hp = 8; p.hunger = 10;
+  api.setSel(0);
+  api.hotbar[0] = api.MEAT;
+  api.addItem(api.MEAT, 2);
+  api.eat();
+  check('Essen heilt und fullt Hunger', p.hp === 14 && p.hunger === 13, p.hp + '/' + p.hunger);
+  p.hp = 20; p.hunger = 20;
+  const before = api.countOf(api.MEAT);
+  api.eat();
+  check('Essen ohne Hunger & Wunden abgelehnt', api.countOf(api.MEAT) === before);
+}
+
+/* 60. Hunger schadet & Luft/Ertrinken */
+{
+  const p = api.player;
+  api.setState('playing');
+  api.mods.creative = false;
+  let gy = 63;
+  while (gy > 0 && api.getBlock(30, gy, 30) === 0) gy--;
+  p.dead = false; p.hp = 20; p.hunger = 0;
+  p.x = 30.5; p.z = 30.5; p.y = gy + 1; p.vx = 0; p.vy = 0; p.vz = 0;
+  for (let i = 0; i < 6; i++) api.updatePlayer(1);
+  check('Hunger 0 fuehrt zu Schaden', p.hp < 20 && p.hp >= 2, p.hp);
+  p.hunger = 20; p.hp = 20; p.dead = false;
+  check('Spieler hat Luft-Wert', typeof p.air === 'number' && p.air >= 0 && p.air <= 10, p.air);
+}
+
+/* 61. Bett: Schlafen ueberspringt die Nacht */
+{
+  const p = api.player;
+  p.x = 80.5; p.y = 45; p.z = 80.5; p.dead = false;
+  p.yaw = -Math.PI / 2; p.pitch = 0;
+  const bx = 82, by = 46, bz = 80;
+  api.setBlock(bx, by, bz, api.BED);
+  api.setBlock(bx, by + 1, bz, api.AIR);
+  api.mods.alwaysDay = false;
+  api.setDay(0.9);
+  api.doAction(2);
+  check('Bett: nachts schlafen setzt Morgen', api.dayT() === 0.06 && api.mouseBtnState() === -1, api.dayT());
+  api.setDay(0.35);
+  api.doAction(2);
+  check('Bett: tagsueber nicht schlafen', api.dayT() === 0.35);
+  api.setBlock(bx, by, bz, api.AIR);
+  api.setDay(0.25);
+}
+
+/* 62. Tod: Items fallen zu Boden */
+{
+  const p = api.player;
+  p.dead = false; p.hp = 20;
+  api.setState('playing');
+  api.mods.creative = false;
+  api.addItem(api.STONE, 7);
+  const dropsBefore = api.drops.length;
+  api.damagePlayer(100, 'test');
+  check('Tod laesst Items fallen', p.dead && api.drops.length > dropsBefore);
+  check('Inventar nach Tod leer', Object.keys(api.inv).every(k => !api.inv[k] || api.inv[k] <= 0));
+  p.dead = false; p.hp = 20;
+  api.drops.length = 0;
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
