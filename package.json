@@ -1,0 +1,9 @@
+{
+  "name": "voxelcraft",
+  "version": "1.0.0",
+  "description": "Minecraft-aehnliches Open-World-Browser-Spiel (WebGL2, ohne Abhaengigkeiten)",
+  "scripts": {
+    "test": "node test/logic.test.js"
+  },
+  "license": "MIT"
+}

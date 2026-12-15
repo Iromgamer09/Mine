@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voxelcraft – Mini-Minecraft im Browser</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: "Segoe UI", system-ui, sans-serif; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+
+  #crosshair {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    color: #fff; font-size: 24px; font-weight: 300; pointer-events: none;
+    mix-blend-mode: difference; user-select: none; z-index: 5; transition: color 0.1s;
+  }
+  #crosshair.hit { color: #ff4040; }
+
+  #hotbar {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    display: flex; gap: 2px; padding: 3px; background: rgba(16,16,16,0.6);
+    border: 2px solid rgba(0,0,0,0.8); z-index: 5;
+  }
+  .slot {
+    width: 44px; height: 44px; border: 2px solid #4c4c4c;
+    display: flex; align-items: center; justify-content: center;
+    position: relative; background: rgba(40,40,40,0.55); cursor: pointer;
+  }
+  .slot.selected { border-color: #fff; box-shadow: 0 0 0 2px #fff; }
+  .slot canvas { width: 34px; height: 34px; image-rendering: pixelated; pointer-events: none; }
+  .slot .num { position: absolute; top: 1px; left: 4px; font-size: 10px; color: rgba(255,255,255,0.7); pointer-events: none; }
+  .slot .cnt { position: absolute; bottom: 1px; right: 4px; font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; pointer-events: none; }
+
+  #health, #hunger, #armor, #air {
+    position: fixed; bottom: 74px; display: flex; gap: 1px;
+    z-index: 5; pointer-events: none; width: 214px;
+  }
+  #health { left: calc(50% - 212px); }
+  #hunger { right: calc(50% - 212px); justify-content: flex-end; }
+  #armor { left: calc(50% - 212px); bottom: 98px; display: none; }
+  #air { right: calc(50% - 212px); bottom: 98px; justify-content: flex-end; display: none; }
+  #xp {
+    position: fixed; left: calc(50% - 212px); bottom: 60px; width: 424px; height: 7px;
+    background: #1a1a1a; border: 2px solid #000; box-sizing: border-box;
+  }
+  #xp-fill { height: 100%; width: 0; background: #7fe029; }
+  #xp-lvl {
+    position: absolute; left: 50%; top: -17px; transform: translateX(-50%);
+    color: #7fe029; font-size: 13px; font-weight: 700; text-shadow: 1px 1px 0 #000;
+  }
+  #health .heart, #hunger .heart, #armor .heart, #air .heart { width: 20px; height: 20px; image-rendering: pixelated; }
+  #ammo-hud {
+    position: fixed; right: 18px; bottom: 18px; color: #fff; font-size: 18px; font-weight: 600;
+    text-shadow: 0 1px 3px #000; z-index: 5; pointer-events: none; text-align: right;
+  }
+  #info {
+    position: fixed; top: 10px; left: 10px; color: #fff; font-size: 13px;
+    text-shadow: 0 1px 2px #000; z-index: 5; pointer-events: none; line-height: 1.5;
+  }
+  #toast {
+    position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%);
+    color: #fff; font-size: 15px; text-shadow: 0 1px 3px #000; z-index: 6;
+    pointer-events: none; opacity: 0; transition: opacity 0.3s;
+  }
+  #dmg-layer { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
+  .dmg-text {
+    position: absolute; transform: translate(-50%, -50%);
+    color: #ffd23c; font-size: 17px; font-weight: 700;
+    text-shadow: 1px 1px 0 #000, 0 0 6px rgba(0,0,0,0.7);
+  }
+  #water-overlay {
+    position: fixed; inset: 0; background: rgba(20, 60, 160, 0.35);
+    display: none; pointer-events: none; z-index: 4;
+  }
+
+  .panel {
+    position: fixed; z-index: 20; display: none; flex-direction: column; gap: 10px;
+    background: #c6c6c6; color: #3f3f3f; border-radius: 0; padding: 18px 22px; max-height: 86vh; overflow-y: auto;
+    border: 3px solid; border-color: #ffffff #555555 #555555 #ffffff;
+    box-shadow: 0 0 0 3px #1a1a1a, 0 12px 40px rgba(0,0,0,0.55);
+    box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+  }
+  .panel h2 { font-size: 18px; margin-bottom: 4px; color: #3f3f3f; }
+  .panel h3 { color: #3f3f3f; }
+  .panel .hint { font-size: 12px; color: #5a5a5a; }
+  #inv-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 640px; }
+  #inv-grid { display: flex; flex-wrap: wrap; gap: 6px; min-height: 56px; }
+  #inv-hotbar { display: flex; flex-wrap: wrap; gap: 6px; min-height: 56px; margin-top: 4px; }
+  .inv-item.sel { border-color: #fff; background: #2a3450; }
+  #held-item {
+    position: fixed; z-index: 60; pointer-events: none; display: none;
+    width: 36px; height: 36px; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.7));
+  }
+  #held-item canvas { width: 36px; height: 36px; image-rendering: pixelated; }
+  .inv-item {
+    width: 52px; height: 52px; border-radius: 0; background: #8b8b8b;
+    border: 2px solid; border-color: #373737 #ffffff #ffffff #373737;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    position: relative; cursor: pointer;
+  }
+  .inv-item:hover { background: #a0a0a0; }
+  .inv-item canvas { width: 30px; height: 30px; image-rendering: pixelated; }
+  .inv-item .cnt { font-size: 12px; color: #fff; text-shadow: 1px 1px 0 #3f3f3f; }
+  .inv-item.sel { background: #9a9a9a; border-color: #2b2bff #7a7aff #7a7aff #2b2bff; }
+  .craft-row {
+    display: flex; align-items: center; gap: 10px; padding: 6px 8px;
+    border-bottom: 1px solid #a8a8a8;
+  }
+  .craft-row .out { display: flex; align-items: center; gap: 6px; width: 170px; font-size: 13px; color: #3f3f3f; }
+  .craft-row .ing { flex: 1; display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #555; }
+  .craft-row .ing .lack { color: #c62828; }
+  .craft-row button {
+    background: #6f6f6f; color: #fff; border: 2px solid #000; border-radius: 0; padding: 6px 12px; cursor: pointer; font-size: 13px;
+    box-shadow: inset 2px 2px 0 #9a9a9a, inset -2px -2px 0 #4a4a4a; text-shadow: 1px 1px 0 #383838;
+  }
+  .craft-row button:hover { background: #7e8cb8; }
+  .craft-row button:disabled { background: #9a9a9a; color: #c0c0c0; cursor: not-allowed; box-shadow: none; }
+  #mods-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 380px; }
+  #chest-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 640px; }
+  #trade-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 560px; }
+  #trade-list { display: flex; flex-direction: column; }
+  #chest-grid, #chest-inv { display: flex; flex-wrap: wrap; gap: 6px; min-height: 56px; }
+  #chest-panel h3 { font-size: 14px; color: #3f3f3f; margin: 6px 0 2px; }
+  .mod-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 4px; border-bottom: 1px solid #a8a8a8; font-size: 14px; }
+  .mod-row small { display: block; color: #666; font-size: 11px; }
+  .mod-row input { width: 18px; height: 18px; cursor: pointer; }
+  #mods-panel .btn {
+    background: #6f6f6f; color: #fff; border: 2px solid #000; border-radius: 0; padding: 8px 12px; cursor: pointer; margin-top: 8px; width: 100%; font-size: 14px;
+    box-shadow: inset 2px 2px 0 #9a9a9a, inset -2px -2px 0 #4a4a4a; text-shadow: 1px 1px 0 #383838;
+  }
+
+  #overlay {
+    position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px;
+    background: rgba(10, 15, 25, 0.82); color: #fff; text-align: center; cursor: pointer;
+  }
+  #overlay h1 { font-size: 52px; letter-spacing: 4px; text-shadow: 0 3px 0 #2a5d1e, 0 6px 14px rgba(0,0,0,0.6); }
+  #overlay p.sub { color: #9fd08a; font-size: 16px; }
+  #overlay table { font-size: 14px; color: #ccd; border-spacing: 8px 3px; }
+  #overlay td.k { color: #fff; font-weight: 600; text-align: right; }
+  #overlay td.v { text-align: left; color: #aab; }
+  #click-msg { margin-top: 10px; font-size: 18px; animation: pulse 1.6s infinite; }
+  #loading { font-size: 15px; color: #8bc34a; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+  #death-screen {
+    position: fixed; inset: 0; z-index: 40; display: none; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px;
+    background: rgba(120, 0, 0, 0.55); color: #fff; text-align: center;
+  }
+  #death-screen h1 { font-size: 46px; text-shadow: 0 3px 8px #000; }
+  #death-screen button {
+    background: #7a1f1f; color: #fff; border: 2px solid #fff; border-radius: 8px;
+    font-size: 18px; padding: 10px 26px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="water-overlay"></div>
+<div id="crosshair">+</div>
+<div id="health"></div>
+<div id="hunger"></div>
+<div id="armor"></div>
+<div id="air"></div>
+<div id="xp"><div id="xp-fill"></div><span id="xp-lvl"></span></div>
+<div id="ammo-hud"></div>
+<div id="hotbar"></div>
+<div id="info"></div>
+<div id="toast"></div>
+<div id="dmg-layer"></div>
+
+<div id="inv-panel" class="panel">
+  <h2>Inventar &amp; Crafting</h2>
+  <div class="hint">Klicke einen Gegenstand an (er hängt am Mauszeiger), dann auf einen Hotbar-Slot darunter.</div>
+  <div id="inv-grid"></div>
+  <h3 style="font-size:14px;color:#3f3f3f;margin:8px 0 2px">Hotbar</h3>
+  <div id="inv-hotbar"></div>
+  <h2 style="margin-top:10px">Crafting</h2>
+  <div id="craft-list"></div>
+  <div class="hint">E oder Esc zum Schlie&szlig;en</div>
+</div>
+
+<div id="held-item"><canvas width="32" height="32"></canvas></div>
+
+<div id="trade-panel" class="panel">
+  <h2>Dorfbewohner</h2>
+  <div class="hint">Klicke auf Handeln, um die linke Ware gegen die rechte zu tauschen.</div>
+  <div id="trade-list"></div>
+  <div class="hint">E oder Esc zum Schließen</div>
+</div>
+
+<div id="chest-panel" class="panel">
+  <h2>Kiste</h2>
+  <div class="hint">Klicke einen Gegenstand in der Kiste, um ihn ins Inventar zu nehmen &ndash; oder im Inventar, um ihn einzulagern.</div>
+  <h3>Kisten-Inhalt</h3>
+  <div id="chest-grid"></div>
+  <h3>Dein Inventar</h3>
+  <div id="chest-inv"></div>
+  <div class="hint">E oder Esc zum Schlie&szlig;en</div>
+</div>
+
+<div id="mods-panel" class="panel">
+  <h2>Mods</h2>
+  <div id="mods-list"></div>
+  <h2>Einstellungen</h2>
+  <div id="settings-list"></div>
+  <button class="btn" id="btn-military">Milit&auml;r-Ausr&uuml;stung geben (Pistole, Gewehr, Schrotflinte, Sniper, Granaten, Munition, TNT, Schutzweste)</button>
+  <button class="btn" id="btn-reset" style="background:#7a3a3a">Spielstand &amp; Welt zur&uuml;cksetzen</button>
+  <div class="hint">M oder Esc zum Schlie&szlig;en. Alles wird gespeichert.</div>
+</div>
+
+<div id="overlay">
+  <h1>VOXELCRAFT</h1>
+  <p class="sub">Open-World Mini-Minecraft &middot; Kreaturen, D&ouml;rfer, Crafting, Waffen, Kisten &amp; T&uuml;ren</p>
+  <table>
+    <tr><td class="k">Maus</td><td class="v">Umsehen</td></tr>
+    <tr><td class="k">W A S D</td><td class="v">Bewegen</td></tr>
+    <tr><td class="k">Leertaste</td><td class="v">Springen / Schwimmen (Flug: hoch)</td></tr>
+    <tr><td class="k">Shift</td><td class="v">Sprinten (Flug: sinken)</td></tr>
+    <tr><td class="k">Linksklick</td><td class="v">Abbauen / Angriff / Schie&szlig;en</td></tr>
+    <tr><td class="k">Rechtsklick</td><td class="v">Setzen / Essen / T&uuml;r &ouml;ffnen / Kiste &ouml;ffnen</td></tr>
+    <tr><td class="k">1&ndash;9 / Mausrad</td><td class="v">Gegenstand w&auml;hlen</td></tr>
+    <tr><td class="k">E</td><td class="v">Inventar &amp; Crafting</td></tr>
+    <tr><td class="k">M</td><td class="v">Mods &amp; Einstellungen</td></tr>
+    <tr><td class="k">F</td><td class="v">Flugmodus umschalten</td></tr>
+    <tr><td class="k">Esc</td><td class="v">Pause</td></tr>
+  </table>
+  <p id="loading">Welt wird generiert &hellip; (der erste Start dauert einige Sekunden)</p>
+  <p id="click-msg" style="display:none">[ Klicken zum Starten ]</p>
+</div>
+
+<div id="death-screen">
+  <h1>Du bist gestorben!</h1>
+  <button id="btn-respawn">Wiederbeleben</button>
+</div>
+
+<script src="game.js"></script>
+<script>
+  window.setTimeout(function () {
+    var l = document.getElementById('loading');
+    var stuck = !window.__vc || window.__vc.state() === 'loading';
+    if (l && stuck) {
+      l.style.color = '#ffd54f';
+      l.innerHTML = 'Laden dauert ungew\u00f6hnlich lang oder h\u00e4ngt.<br>' +
+        'Tipps: Seite in einem <b>eigenen Tab</b> \u00f6ffnen (nicht in einer Vorschau),<br>' +
+        'Tab im Vordergrund lassen, oder Seite neu laden (Strg + F5).<br>' +
+        'WebGL2 wird ben\u00f6tigt (aktuelles Chrome/Edge/Firefox).';
+    }
+  }, 12000);
+</script>
+<noscript><p style="color:#ff7777">JavaScript ist deaktiviert – das Spiel ben&ouml;tigt JavaScript.</p></noscript>
+</body>
+</html>
