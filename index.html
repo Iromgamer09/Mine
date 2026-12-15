@@ -32,13 +32,22 @@
   .slot .cnt { position: absolute; bottom: 1px; right: 4px; font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; pointer-events: none; }
 
   #health, #hunger, #armor, #air {
-    position: fixed; bottom: 70px; display: flex; gap: 1px;
+    position: fixed; bottom: 74px; display: flex; gap: 1px;
     z-index: 5; pointer-events: none; width: 214px;
   }
   #health { left: calc(50% - 212px); }
   #hunger { right: calc(50% - 212px); justify-content: flex-end; }
-  #armor { left: calc(50% - 212px); bottom: 94px; display: none; }
-  #air { right: calc(50% - 212px); bottom: 94px; justify-content: flex-end; display: none; }
+  #armor { left: calc(50% - 212px); bottom: 98px; display: none; }
+  #air { right: calc(50% - 212px); bottom: 98px; justify-content: flex-end; display: none; }
+  #xp {
+    position: fixed; left: calc(50% - 212px); bottom: 60px; width: 424px; height: 7px;
+    background: #1a1a1a; border: 2px solid #000; box-sizing: border-box;
+  }
+  #xp-fill { height: 100%; width: 0; background: #7fe029; }
+  #xp-lvl {
+    position: absolute; left: 50%; top: -17px; transform: translateX(-50%);
+    color: #7fe029; font-size: 13px; font-weight: 700; text-shadow: 1px 1px 0 #000;
+  }
   #health .heart, #hunger .heart, #armor .heart, #air .heart { width: 20px; height: 20px; image-rendering: pixelated; }
   #ammo-hud {
     position: fixed; right: 18px; bottom: 18px; color: #fff; font-size: 18px; font-weight: 600;
@@ -155,6 +164,7 @@
 <div id="hunger"></div>
 <div id="armor"></div>
 <div id="air"></div>
+<div id="xp"><div id="xp-fill"></div><span id="xp-lvl"></span></div>
 <div id="ammo-hud"></div>
 <div id="hotbar"></div>
 <div id="info"></div>

@@ -97,7 +97,18 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-214 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops.
+229 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse, Höhlensysteme, Lavaseen, Obsidian), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops, XP-System (Level-Ups, Kill-/Erz-XP), Höhlen-Spawnpunkte.
+
+## XP-System
+
+- **XP sammeln:** Mobs töten (+5 feindlich, +2 passiv), Erze abbauen (Kohle +1, Eisen +2, Gold +3, Diamant +7, Obsidian +4)
+- **Level:** Grüne XP-Leiste über der Hotbar, Level-Anzeige darüber; jedes Level braucht 10 + Level×5 XP
+- **Tod:** Alle Items und die gesammelte XP des aktuellen Levels fallen am Todesort zu Boden
+
+## Lava & Obsidian
+
+- **Lavaseen** füllen tiefe Höhlen (bis y=5) – Lava ist nicht fest, man versinkt darin und nimmt alle 0,5 s Schaden. Explosionen zerstören Lava nicht.
+- **Obsidian** entsteht tief im Stein (unter y=7), droppt sich selbst und gibt beim Abbauen +4 XP.
 
 ## Technik
 

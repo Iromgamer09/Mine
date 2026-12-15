@@ -16,7 +16,7 @@ const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, SAND = 4, LOG = 5, LEAVES = 6, WA
 const PLANK = 8, BRICK = 9, GLASS = 10, IRON_ORE = 11, SANDBAG = 12, SNOW = 13, TNT = 14;
 const COBBLE = 15, GOLD_ORE = 16, GOLD_BLOCK = 17, LAMP = 18, WOOL = 19, DIAMOND_ORE = 20;
 const STONE_BRICK = 21, PUMPKIN = 22, ICE = 23;
-const CHEST = 24, DOOR = 25, DOOR_OPEN = 26, BED = 27, COAL_ORE = 28, CACTUS = 29, TORCH = 30;
+const CHEST = 24, DOOR = 25, DOOR_OPEN = 26, BED = 27, COAL_ORE = 28, CACTUS = 29, TORCH = 30, LAVA = 31, OBSIDIAN = 32;
 const COAL = 121;
 
 const BLOCKS = {
@@ -50,6 +50,8 @@ const BLOCKS = {
   [COAL_ORE]: { name: 'Kohleerz',  tiles: [29, 29, 29, 29, 29, 29],    drop: COAL },
   [CACTUS]:   { name: 'Kaktus',    tiles: [30, 30, 30, 30, 30, 30],    drop: CACTUS },
   [TORCH]:    { name: 'Fackel',    tiles: [31, 31, 31, 31, 31, 31],    drop: TORCH },
+  [LAVA]:     { name: 'Lava',      tiles: [32, 32, 32, 32, 32, 32],    drop: AIR },
+  [OBSIDIAN]: { name: 'Obsidian',  tiles: [33, 33, 33, 33, 33, 33],    drop: OBSIDIAN },
 };
 
 /* ---------- Items (id >= 100) ---------- */
@@ -332,9 +334,11 @@ function genChunk(cx, cz) {
         else id = (y < 26 && hash2(wx * 11 + y * 53, wz * 7 - y * 29) < 0.035) ? COAL_ORE
              : ((y < 14 && hash2(wx * 7 + y * 131, wz * 13 - y * 17) < 0.06) ? IRON_ORE
              : ((y < 9 && hash2(wx * 5 - y * 91, wz * 11 + y * 43) < 0.03) ? GOLD_ORE
-             : ((y < 7 && hash2(wx * 3 + y * 61, wz * 17 - y * 29) < 0.02) ? DIAMOND_ORE : STONE)));
+             : ((y < 7 && hash2(wx * 3 + y * 61, wz * 17 - y * 29) < 0.02) ? DIAMOND_ORE
+             : ((y < 7 && hash2(wx * 13 + y * 71, wz * 17 - y * 41) < 0.012) ? OBSIDIAN : STONE))));
       } else if (y <= SEA) id = (fbm(wx * 0.005 + 300.5, wz * 0.005 - 200.5, 2) < 0.4 && y === SEA) ? ICE : WATER;
       if (id !== AIR && id !== WATER && h > SEA + 2 && y > 3 && y < h - 3 && cave3(wx, y, wz)) id = AIR;
+      if (id === AIR && y <= 5 && h > SEA + 2) id = LAVA;
       b[idx3(lx, y, lz)] = id;
     }
   }
@@ -411,7 +415,7 @@ function getBlock(x, y, z) {
 }
 
 function isOpaque(id) { return id !== AIR && id !== WATER && id !== GLASS && id !== DOOR_OPEN; }
-function isSolid(id) { return id !== AIR && id !== WATER && id !== DOOR_OPEN; }
+function isSolid(id) { return id !== AIR && id !== WATER && id !== DOOR_OPEN && id !== LAVA; }
 
 function markDirty(cx, cz) {
   const c = chunks.get(ckey(cx, cz));
@@ -554,7 +558,7 @@ const player = {
   x: 8.5, y: 40, z: 8.5, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
   w: 0.3, h: 1.8, eye: 1.62, onGround: false, hitWall: false,
   hp: 20, maxHp: 20, dead: false, lastDmg: -99, inWater: false,
-  hunger: 20, air: 10,
+  hunger: 20, air: 10, xp: 0, level: 0,
 };
 let spawnPoint = { x: 8.5, y: 40, z: 8.5 };
 
@@ -580,8 +584,24 @@ function dropAllItems() {
     delete inv[key];
   }
   for (let i = 0; i < 9; i++) hotbar[i] = null;
+  player.xp = 0;
   saveAll();
 }
+
+/* ---------- XP ---------- */
+function xpToNext() { return 10 + player.level * 5; }
+function addXp(n) {
+  player.xp += n;
+  let leveled = false;
+  while (player.xp >= xpToNext()) {
+    player.xp -= xpToNext();
+    player.level++;
+    leveled = true;
+  }
+  if (leveled) hooks.toast('Level ' + player.level + ' erreicht!');
+}
+
+const ORE_XP = { [COAL_ORE]: 1, [IRON_ORE]: 2, [GOLD_ORE]: 3, [DIAMOND_ORE]: 7, [OBSIDIAN]: 4 };
 
 function findSpawn() {
   for (let r = 0; r < 80; r++) {
@@ -759,6 +779,7 @@ function hurtMob(e, dmg, kx, kz) {
     }
     hooks.sfx('mobdie');
     player.kills = (player.kills || 0) + 1;
+    addXp(e.t.hostile ? 5 : 2);
     return true;
   }
   hooks.sfx('mobhit');
@@ -1013,6 +1034,13 @@ function updateSpawns(dt) {
   mobSpawnT -= dt;
   if (mobSpawnT > 0 || mobs.length >= 16) return;
   mobSpawnT = 1.5;
+  if (!mods.noZombies && Math.random() < 0.35) {
+    const s = findCaveSpot(player.x, player.z);
+    if (s) {
+      spawnMob(['zombie', 'skeleton', 'creeper'][Math.floor(Math.random() * 3)], s.x, s.y, s.z);
+      return;
+    }
+  }
   for (let a = 0; a < 4; a++) {
     const ang = Math.random() * Math.PI * 2, dist = 18 + Math.random() * 22;
     const x = Math.floor(player.x + Math.cos(ang) * dist);
@@ -1065,7 +1093,7 @@ function explode(bx, by, bz) {
           const dx = x + 0.5 - c[0], dy = y + 0.5 - c[1], dz = z + 0.5 - c[2];
           if (dx * dx + dy * dy + dz * dz > R * R) continue;
           const id = getBlock(x, y, z);
-          if (id === AIR || id === WATER) continue;
+          if (id === AIR || id === WATER || id === LAVA) continue;
           if (id === TNT) queue.push([x + 0.5, y + 0.5, z + 0.5]);
           setBlock(x, y, z, AIR);
         }
@@ -1110,7 +1138,7 @@ function raycastMobs(o, d, maxDist) {
 }
 
 let grenades = [];
-let hungerT = 0, starveT = 0, drownT = 0;
+let hungerT = 0, starveT = 0, drownT = 0, lavaT = 0;
 function throwGrenade() {
   if (!takeItem(GRENADE, 1)) {
     hooks.toast('Keine Granaten! (Crafting: 1 Eisen + 2 Munition = 2)');
@@ -1215,6 +1243,7 @@ function tryBreak() {
   if (!hit || hit.y <= 0) return;
   const id = hit.id;
   setBlock(hit.x, hit.y, hit.z, AIR);
+  if (!mods.creative && ORE_XP[id]) addXp(ORE_XP[id]);
   const tileAvg = dropColor(id);
   spawnParticles(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, tileAvg, 8, 3);
   if (id === CHEST) chestContentsToPlayer(hit.x, hit.y, hit.z);
@@ -1281,6 +1310,24 @@ function updateDayNight(dt) {
   wasNight = n;
 }
 
+function findCaveSpot(px, pz) {
+  for (let a = 0; a < 6; a++) {
+    const ang = a * Math.PI / 3 + Math.random() * 0.5;
+    const dist = 10 + Math.random() * 14;
+    const x = Math.floor(px + Math.cos(ang) * dist);
+    const z = Math.floor(pz + Math.sin(ang) * dist);
+    const h = height(x, z);
+    for (let y = Math.min(38, h - 7); y >= 5; y--) {
+      const id = getBlock(x, y, z);
+      const below = getBlock(x, y - 1, z);
+      if (id === AIR && getBlock(x, y + 1, z) === AIR && isSolid(below) && below !== LAVA) {
+        return { x: x + 0.5, y: y + 0.02, z: z + 0.5 };
+      }
+    }
+  }
+  return null;
+}
+
 /* ---------- Speichern / Laden ---------- */
 const SAVE_KEY = 'voxelcraft_save_v1';
 let editsDirty = false;
@@ -1295,6 +1342,7 @@ function saveAll() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       inv, hotbar, sel, mods, settings, hp: player.hp,
+      xp: player.xp, level: player.level,
       px: player.x, py: player.y, pz: player.z, yaw: player.yaw, pitch: player.pitch,
     }));
     localStorage.setItem(SAVE_KEY + '_chests', JSON.stringify(chests));
@@ -1323,6 +1371,8 @@ function loadAll() {
         if (typeof s.settings.dist === 'number') settings.dist = Math.max(2, Math.min(6, s.settings.dist | 0));
       }
       if (typeof s.hp === 'number' && s.hp > 0) player.hp = Math.min(player.maxHp, s.hp);
+      if (typeof s.xp === 'number' && s.xp >= 0) player.xp = s.xp;
+      if (typeof s.level === 'number' && s.level >= 0) player.level = s.level;
       if (typeof s.px === 'number') {
         player.x = s.px; player.y = s.py; player.z = s.pz;
         player.yaw = s.yaw || 0; player.pitch = s.pitch || 0;
@@ -1350,7 +1400,7 @@ const FACES = [
   { dir: [0, 0, 1],  corners: [{ p: [0, 0, 1], uv: [0, 0] }, { p: [1, 0, 1], uv: [1, 0] }, { p: [0, 1, 1], uv: [0, 1] }, { p: [1, 1, 1], uv: [1, 1] }] },
 ];
 const FACE_LIGHT = [0.8, 0.8, 0.5, 1.0, 0.68, 0.68];
-const TILE = 16, COLS = 8, ROWS = 4;
+const TILE = 16, COLS = 8, ROWS = 5;
 
 let canvas, gl;
 let ATLAS = null;
@@ -1399,6 +1449,7 @@ function clickInvHotbar(i) {
   saveAll();
 }
 let hotbarEl, healthEl, hungerEl, airEl, armorEl, ammoEl, infoEl, toastEl, waterEl, crossEl;
+let xpEl, xpFill, xpLvl;
 let mouseBtn = -1, actT = 0, toastT = 0, hitT = 0, saveT = 6;
 let last = 0, fps = 0, fpsC = 0, fpsT = 0, infoT = 0;
 const keys = {};
@@ -1540,6 +1591,12 @@ function makeAtlas() {
     if (flame > 0) put(31, x, y, 255, 200 + flame * 40, 60 + flame * 120);
     else put(31, x, y, 96, 66, 40);
     if (ty > 5.5) put(31, x, y, 255, 235, 170);
+    n = rnd(32, x, y) * 30 - 15;
+    const lavaBlob = rnd(32, x + 9, y + 4) < 0.12 ? -40 : 0;
+    put(32, x, y, 245 + n * 0.3 + lavaBlob, 110 + n * 0.5 + lavaBlob, 20 + lavaBlob);
+    n = rnd(33, x, y) * 14 - 7;
+    const obShine = (x + y === 8 || x + y === 9) ? 22 : 0;
+    put(33, x, y, 28 + n + obShine, 20 + n + obShine, 40 + n + obShine);
   }
   g.putImageData(img, 0, 0);
   return cv;
@@ -2179,6 +2236,10 @@ function updatePlayer(dt) {
   if (!mods.creative && player.hunger >= 18 && player.hp < player.maxHp && gameT - player.lastDmg > 6) {
     player.hp = Math.min(player.maxHp, player.hp + dt * 0.6);
   }
+  if (getBlock(fx, Math.floor(player.y + 0.1), fz) === LAVA) {
+    lavaT += dt;
+    if (lavaT >= 0.5) { lavaT = 0; damagePlayer(3, 'lava'); }
+  } else lavaT = 0;
   if (!mods.creative) {
     hungerT += dt;
     if (hungerT >= 25) { hungerT = 0; player.hunger = Math.max(0, player.hunger - 1); }
@@ -2827,6 +2888,11 @@ function updateHUD(dt) {
     lastArmorShown = armor;
     for (let i = 0; i < 10; i++) drawIcon(armorCvs[i], ARMOR, ICON_PALETTES.armor, armor > 0 ? 2 : 0, 'rgba(0,0,0,0)');
   }
+  if (xpFill && xpLvl) {
+    xpFill.style.width = Math.min(100, player.xp / xpToNext() * 100) + '%';
+    const lvlTxt = player.level > 0 ? String(player.level) : '';
+    if (xpLvl.textContent !== lvlTxt) xpLvl.textContent = lvlTxt;
+  }
 
   const layer = document.getElementById('dmg-layer');
   if (layer) {
@@ -2962,6 +3028,9 @@ function boot() {
   hungerEl = document.getElementById('hunger');
   airEl = document.getElementById('air');
   armorEl = document.getElementById('armor');
+  xpEl = document.getElementById('xp');
+  xpFill = document.getElementById('xp-fill');
+  xpLvl = document.getElementById('xp-lvl');
   ammoEl = document.getElementById('ammo-hud');
   infoEl = document.getElementById('info');
   toastEl = document.getElementById('toast');

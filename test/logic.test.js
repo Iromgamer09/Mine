@@ -21,7 +21,8 @@ const api = new Function(src + '\n;return {\n' +
   'chestGet, chestContentsToPlayer, drops, spawnDrop, updateDrops, dropColor, isSolid, isOpaque, doAction,\n' +
   'TRADES, doTrade, mouseBtnState: () => mouseBtn, BED, dayT: () => dayT, setDay: v => { dayT = v; },\n' +
   'updateWater, WATER: WATER, isDesert, COAL_ORE, CACTUS, TORCH, COAL,\n' +
-  'frustumPlanes, boxInFrustum, particles, spawnParticles, updateParticles, dmgTexts, spawnDmgText, BLOCKS, cave3\n};')();
+  'frustumPlanes, boxInFrustum, particles, spawnParticles, updateParticles, dmgTexts, spawnDmgText, BLOCKS, cave3,\n' +
+  'LAVA, OBSIDIAN, findCaveSpot, addXp, xpToNext, ORE_XP\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -1027,7 +1028,78 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   })());
 }
 
-console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
+/* 69. Lava & Obsidian */
+{
+  check('isSolid: Lava ist nicht fest', api.isSolid(api.LAVA) === false);
+  check('isSolid: Obsidian ist fest', api.isSolid(api.OBSIDIAN) === true);
+  let lavaFound = false;
+  outer1: for (let x = 200; x <= 500; x += 4) for (let z = 200; z <= 500; z += 4) {
+    const h = api.height(x, z);
+    if (h <= api.SEA + 2) continue;
+    for (let y = 5; y >= 4; y--) {
+      if (api.getBlock(x, y, z) === api.LAVA) { lavaFound = true; break outer1; }
+    }
+  }
+  check('Lavaseen entstehen in tiefen Hoehlen', lavaFound);
+  let obFound = false;
+  outer2: for (let x = 200; x <= 500; x += 2) for (let z = 200; z <= 500; z += 2) {
+    for (let y = 1; y < 7; y++) {
+      if (api.getBlock(x, y, z) === api.OBSIDIAN) { obFound = true; break outer2; }
+    }
+  }
+  check('Obsidian-Erz kommt tief im Stein vor', obFound);
+  const bx = 300, by = 12, bz = 300;
+  api.setBlock(bx, by, bz, api.LAVA);
+  api.explode(bx, by - 2, bz);
+  check('Explosion zerstoert Lava nicht', api.getBlock(bx, by, bz) === api.LAVA, api.getBlock(bx, by, bz));
+  api.setBlock(bx, by, bz, api.AIR);
+  check('ORE_XP-Werte vorhanden', api.ORE_XP[api.COAL_ORE] === 1 && api.ORE_XP[api.DIAMOND_ORE] === 7 && api.ORE_XP[api.OBSIDIAN] === 4);
+}
+
+/* 70. XP-System */
+{
+  const p = api.player;
+  p.xp = 0; p.level = 0; p.dead = false; p.hp = 20;
+  check('xpToNext Startwert', api.xpToNext() === 10, api.xpToNext());
+  api.addXp(9);
+  check('XP sammeln ohne Level-Up', p.xp === 9 && p.level === 0, p.xp + '/' + p.level);
+  api.addXp(1);
+  check('Level-Up bei voller XP-Leiste', p.level === 1 && p.xp === 0, p.level + '/' + p.xp);
+  api.addXp(30);
+  check('Mehrere Level-Ups hintereinander', p.level === 2 && p.xp === 15, p.level + '/' + p.xp);
+  api.addXp(5);
+  check('Level 3 nach weiterer XP', p.level === 3 && p.xp === 0, p.level + '/' + p.xp);
+  const before = p.xp;
+  api.spawnMob('pig', 90.5, 45, 90.5);
+  const pig = api.mobs[api.mobs.length - 1];
+  api.hurtMob(pig, 999, 0, 0);
+  check('Kill gibt XP (+2 passiv)', p.xp === before + 2, p.xp);
+  api.mobs.length = 0;
+  p.xp = 0; p.level = 0;
+  p.x = 80.5; p.y = 45; p.z = 80.5;
+  p.yaw = -Math.PI / 2; p.pitch = 0;
+  const mx = 82, my = 46, mz = 80;
+  api.setBlock(mx, my, mz, api.COAL_ORE);
+  api.setBlock(mx, my + 1, mz, api.AIR);
+  api.mods.creative = false;
+  api.tryBreak();
+  check('Kohle-Abbauen gibt +1 XP', p.xp === 1, p.xp);
+  api.setBlock(mx, my, mz, api.AIR);
+  p.xp = 0; p.level = 0;
+}
+
+/* 71. Hoehlen-Monster Spawnpunkte */
+{
+  const s = api.findCaveSpot(250.5, 250.5);
+  check('findCaveSpot liefert null oder gueltige Position', s === null ||
+    (api.getBlock(Math.floor(s.x), Math.floor(s.y), Math.floor(s.z)) === api.AIR &&
+     api.isSolid(api.getBlock(Math.floor(s.x), Math.floor(s.y) - 1, Math.floor(s.z))) &&
+     api.getBlock(Math.floor(s.x), Math.floor(s.y) - 1, Math.floor(s.z)) !== api.LAVA),
+    s ? (s.x + ',' + s.y + ',' + s.z) : 'null');
+  let found = 0;
+  for (let i = 0; i < 12; i++) if (api.findCaveSpot(350.5, 450.5)) found++;
+  check('Hoehlen-Spawns werden in Hoehlen gefunden', found > 0, found);
+}
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
 process.exit(failures ? 1 : 0);
