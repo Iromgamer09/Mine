@@ -16,7 +16,8 @@ const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, SAND = 4, LOG = 5, LEAVES = 6, WA
 const PLANK = 8, BRICK = 9, GLASS = 10, IRON_ORE = 11, SANDBAG = 12, SNOW = 13, TNT = 14;
 const COBBLE = 15, GOLD_ORE = 16, GOLD_BLOCK = 17, LAMP = 18, WOOL = 19, DIAMOND_ORE = 20;
 const STONE_BRICK = 21, PUMPKIN = 22, ICE = 23;
-const CHEST = 24, DOOR = 25, DOOR_OPEN = 26, BED = 27;
+const CHEST = 24, DOOR = 25, DOOR_OPEN = 26, BED = 27, COAL_ORE = 28, CACTUS = 29, TORCH = 30;
+const COAL = 121;
 
 const BLOCKS = {
   [GRASS]:    { name: 'Gras',      tiles: [1, 1, 2, 0, 1, 1],          drop: DIRT },
@@ -46,6 +47,9 @@ const BLOCKS = {
   [DOOR]:     { name: 'Tuer',      tiles: [26, 26, 26, 26, 26, 26],    drop: DOOR },
   [DOOR_OPEN]:{ name: 'Tuer (offen)', tiles: [27, 27, 27, 27, 27, 27],  drop: DOOR },
   [BED]:      { name: 'Bett',      tiles: [28, 28, 28, 28, 28, 28],    drop: BED },
+  [COAL_ORE]: { name: 'Kohleerz',  tiles: [29, 29, 29, 29, 29, 29],    drop: COAL },
+  [CACTUS]:   { name: 'Kaktus',    tiles: [30, 30, 30, 30, 30, 30],    drop: CACTUS },
+  [TORCH]:    { name: 'Fackel',    tiles: [31, 31, 31, 31, 31, 31],    drop: TORCH },
 };
 
 /* ---------- Items (id >= 100) ---------- */
@@ -73,6 +77,7 @@ const ITEMS = {
   [APPLE]:  { name: 'Apfel',       kind: 'food', heal: 4 },
   [BOW]:    { name: 'Bogen',       kind: 'gun',  dmg: 5, cd: 0.7, spread: 0.005, ammo: ARROW },
   [ARROW]:  { name: 'Pfeil',       kind: 'mat' },
+  [COAL]:   { name: 'Kohle',       kind: 'mat' },
   [MG]:     { name: 'Maschinengewehr', kind: 'gun', dmg: 5, cd: 0.08, spread: 0.05 },
   [RPG]:    { name: 'Panzerfaust', kind: 'gun',  dmg: 0, cd: 1.6, spread: 0, projectile: true, ammoUse: 1, ammo: ROCKET },
   [ROCKET]: { name: 'Rakete',      kind: 'mat' },
@@ -110,6 +115,7 @@ const RECIPES = [
   { out: LAMP,  n: 1, in: [[GOLD, 1], [GLASS, 1]] },
   { out: WOOL,  n: 1, in: [[LEAVES, 3]] },
   { out: BED,   n: 1, in: [[WOOL, 3], [PLANK, 3]] },
+  { out: TORCH, n: 4, in: [[STICK, 1], [COAL, 1]] },
   { out: DIAMOND, n: 1, in: [[DIAMOND_ORE, 3]] },
   { out: DIAMOND_SWORD, n: 1, in: [[DIAMOND, 2], [STICK, 1]] },
   { out: SNIPER, n: 1, in: [[IRON, 4], [GOLD, 2], [DIAMOND, 1]] },
@@ -183,6 +189,10 @@ function height(x, z) {
   if (hCache.size > 200000) hCache.clear();
   hCache.set(k, h);
   return h;
+}
+
+function isDesert(x, z) {
+  return fbm(x * 0.004 + 900.5, z * 0.004 - 400.5, 2) < 0.34;
 }
 
 /* ---------- Doerfer ---------- */
@@ -289,14 +299,16 @@ function genChunk(cx, cz) {
     const wx = cx * CHUNK + lx, wz = cz * CHUNK + lz;
     const h = height(wx, wz);
     const beach = h <= SEA + 1;
+    const desert = !beach && isDesert(wx, wz);
     for (let y = 0; y < HEIGHT; y++) {
       let id = AIR;
       if (y <= h) {
-        if (y === h) id = beach ? SAND : (h >= 40 ? SNOW : GRASS);
-        else if (y > h - 4) id = beach ? SAND : DIRT;
-        else id = (y < 14 && hash2(wx * 7 + y * 131, wz * 13 - y * 17) < 0.06) ? IRON_ORE
+        if (y === h) id = (beach || desert) ? SAND : (h >= 40 ? SNOW : GRASS);
+        else if (y > h - 4) id = (beach || desert) ? SAND : DIRT;
+        else id = (y < 26 && hash2(wx * 11 + y * 53, wz * 7 - y * 29) < 0.035) ? COAL_ORE
+             : ((y < 14 && hash2(wx * 7 + y * 131, wz * 13 - y * 17) < 0.06) ? IRON_ORE
              : ((y < 9 && hash2(wx * 5 - y * 91, wz * 11 + y * 43) < 0.03) ? GOLD_ORE
-             : ((y < 7 && hash2(wx * 3 + y * 61, wz * 17 - y * 29) < 0.02) ? DIAMOND_ORE : STONE));
+             : ((y < 7 && hash2(wx * 3 + y * 61, wz * 17 - y * 29) < 0.02) ? DIAMOND_ORE : STONE)));
       } else if (y <= SEA) id = (fbm(wx * 0.005 + 300.5, wz * 0.005 - 200.5, 2) < 0.4 && y === SEA) ? ICE : WATER;
       b[idx3(lx, y, lz)] = id;
     }
@@ -307,6 +319,13 @@ function genChunk(cx, cz) {
     if (h <= SEA + 1 || h > HEIGHT - 10) continue;
     if (h < 40 && hash2(wx + 4242, wz + 8484) < 0.004 && !inVillageArea(wx, wz)) {
       setLocal(b, lx, h + 1, lz, PUMPKIN, true);
+    }
+    if (isDesert(wx, wz)) {
+      if (hash2(wx + 7777, wz + 8888) < 0.01 && !inVillageArea(wx, wz)) {
+        const ch2 = 2 + Math.floor(hash2(wx + 555, wz + 666) * 2);
+        for (let dy = 1; dy <= ch2; dy++) setLocal(b, lx, h + dy, lz, CACTUS, true);
+      }
+      continue;
     }
     if (hash2(wx + 917, wz + 7919) >= 0.02) continue;
     if (inVillageArea(wx, wz)) continue;
@@ -704,6 +723,9 @@ function hurtMob(e, dmg, kx, kz) {
   e.hurtT = 0.18;
   e.vx += kx * 6; e.vz += kz * 6;
   e.vy = Math.max(e.vy, 4);
+  spawnDmgText(e.x, e.y + e.h + 0.3, e.z, dmg);
+  const pc = MOB_PARTS[e.type] && MOB_PARTS[e.type][0] ? MOB_PARTS[e.type][0].c : [0.8, 0.4, 0.4];
+  spawnParticles(e.x, e.y + e.h * 0.5, e.z, pc, 6, 2.5);
   if (e.hp <= 0) {
     for (const dr of e.t.drops) {
       const n = dr[1] + Math.floor(Math.random() * (dr[2] - dr[1] + 1));
@@ -715,6 +737,44 @@ function hurtMob(e, dmg, kx, kz) {
   }
   hooks.sfx('mobhit');
   return false;
+}
+
+/* ---------- Partikel & Schadenszahlen ---------- */
+let particles = [];
+function spawnParticles(x, y, z, col, n, spread) {
+  for (let i = 0; i < n; i++) {
+    particles.push({
+      x, y, z,
+      vx: (Math.random() - 0.5) * (spread || 3),
+      vy: Math.random() * 3 + 1,
+      vz: (Math.random() - 0.5) * (spread || 3),
+      ttl: 0.5 + Math.random() * 0.4, col,
+    });
+  }
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.ttl -= dt;
+    if (p.ttl <= 0) { particles.splice(i, 1); continue; }
+    p.vy -= GRAVITY * 0.5 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    if (isSolid(getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)))) {
+      p.vy = 0; p.vx *= 0.5; p.vz *= 0.5;
+    }
+  }
+}
+let dmgTexts = [];
+function spawnDmgText(x, y, z, n) {
+  dmgTexts.push({ x, y, z, t: n, ttl: 0.9 });
+}
+function updateDmgTexts(dt) {
+  for (let i = dmgTexts.length - 1; i >= 0; i--) {
+    const d = dmgTexts[i];
+    d.ttl -= dt;
+    d.y += dt * 0.8;
+    if (d.ttl <= 0) dmgTexts.splice(i, 1);
+  }
 }
 
 /* ---------- Drop-Items (Beute am Boden) ---------- */
@@ -846,8 +906,14 @@ function updateMob(e, dt) {
   const pdx = player.x - e.x, pdy = player.y - e.y, pdz = player.z - e.z;
   const pdist = Math.sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
   let mvx = 0, mvz = 0;
+  let fleeing = false;
   const chase = e.t.hostile && !player.dead && pdist < 24;
-  if (chase) {
+  if (!e.t.hostile && e.hurtT > 0 && pdist < 12) {
+    const l = Math.hypot(pdx, pdz) || 1;
+    mvx = -pdx / l; mvz = -pdz / l;
+    e.yaw = Math.atan2(mvx, mvz);
+    fleeing = true;
+  } else if (chase) {
     const l = Math.hypot(pdx, pdz) || 1;
     mvx = pdx / l; mvz = pdz / l;
     e.yaw = Math.atan2(mvx, mvz);
@@ -860,7 +926,7 @@ function updateMob(e, dt) {
     }
     if (e.wDir >= 0) { mvx = Math.sin(e.wDir); mvz = Math.cos(e.wDir); e.yaw = e.wDir; }
   }
-  const sp = e.t.speed * (chase ? 1 : 0.55) * (e.inWater ? 0.5 : 1);
+  const sp = e.t.speed * (chase ? 1 : (fleeing ? 1.5 : 0.55)) * (e.inWater ? 0.5 : 1);
   e.vx += (mvx * sp - e.vx) * Math.min(1, dt * 8);
   e.vz += (mvz * sp - e.vz) * Math.min(1, dt * 8);
   if (e.inWater) {
@@ -1123,6 +1189,8 @@ function tryBreak() {
   if (!hit || hit.y <= 0) return;
   const id = hit.id;
   setBlock(hit.x, hit.y, hit.z, AIR);
+  const tileAvg = dropColor(id);
+  spawnParticles(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, tileAvg, 8, 3);
   if (id === CHEST) chestContentsToPlayer(hit.x, hit.y, hit.z);
   if (!mods.creative && BLOCKS[id] && BLOCKS[id].drop) {
     if (id === LEAVES && Math.random() < 0.15) {
@@ -1263,6 +1331,16 @@ let ATLAS = null;
 let texAtlas = null;
 let progV, progL, progM, locV, locL, locM;
 let cubeVAO, cubeCount, hlVAO, tracerVAO, tracerBuf;
+let projMat = null, viewMat = null;
+function projectPoint(x, y, z) {
+  if (!projMat || !viewMat) return null;
+  const m = mMul(projMat, viewMat);
+  const cx = m[0] * x + m[4] * y + m[8] * z + m[12];
+  const cy = m[1] * x + m[5] * y + m[9] * z + m[13];
+  const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+  if (cw <= 0.01) return null;
+  return [(cx / cw * 0.5 + 0.5) * innerWidth, (1 - (cy / cw * 0.5 + 0.5)) * innerHeight];
+}
 let overlay, clickMsg, loadingEl, invPanel, modsPanel, chestPanel, deathScreen, tradePanel;
 let heldItem = null;
 function clearHeldItem() {
@@ -1421,6 +1499,21 @@ function makeAtlas() {
     else if (y < 6) put(28, x, y, 238 + n, 238 + n, 232 + n);
     else put(28, x, y, 178 + n, 32 + n * 0.4, 38 + n * 0.3);
     if (!bFrame && y === 6) put(28, x, y, 150, 24, 30);
+    n = rnd(3, x, y) * 18 - 9;
+    put(29, x, y, 127 + n, 127 + n, 130 + n);
+    if (rnd(29, x, y) < 0.14) {
+      const cb = rnd(29, x + 3, y + 9) < 0.5;
+      put(29, x, y, cb ? 20 : 45, cb ? 20 : 45, cb ? 22 : 48);
+    }
+    const rib2 = (x % 4 === 2) ? -26 : 0;
+    n = rnd(30, x, y) * 14 - 7;
+    const spine = (rnd(30, x + 5, y + 2) < 0.06) ? 60 : 0;
+    put(30, x, y, 58 + n * 0.4 + rib2 + spine, 128 + n + rib2 + spine, 48 + n * 0.4 + rib2);
+    const tx = Math.abs(x - 7.5), ty = Math.abs(y - 7.5);
+    const flame = (tx < 2.5 && ty < 2.5) ? 1 : ((tx < 4 && ty < 4) ? 0.6 : 0);
+    if (flame > 0) put(31, x, y, 255, 200 + flame * 40, 60 + flame * 120);
+    else put(31, x, y, 96, 66, 40);
+    if (ty > 5.5) put(31, x, y, 255, 235, 170);
   }
   g.putImageData(img, 0, 0);
   return cv;
@@ -1564,6 +1657,19 @@ function drawSlotIcon(g, id) {
 
 /* ---------- Matrix-Helfer (Column-Major) ---------- */
 function mIdent() { return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]; }
+function frustumPlanes(m) {
+  const row = i => [m[i], m[4 + i], m[8 + i], m[12 + i]];
+  const r0 = row(0), r1 = row(1), r2 = row(2), r3 = row(3);
+  const comb = (a, s, b) => [b[0] + s * a[0], b[1] + s * a[1], b[2] + s * a[2], b[3] + s * a[3]];
+  return [comb(r0, 1, r3), comb(r0, -1, r3), comb(r1, 1, r3), comb(r1, -1, r3), comb(r2, 1, r3), comb(r2, -1, r3)];
+}
+function boxInFrustum(pl, x0, y0, z0, x1, y1, z1) {
+  for (const P of pl) {
+    const px = P[0] > 0 ? x1 : x0, py = P[1] > 0 ? y1 : y0, pz = P[2] > 0 ? z1 : z0;
+    if (P[0] * px + P[1] * py + P[2] * pz + P[3] < 0) return false;
+  }
+  return true;
+}
 function mMul(a, b) {
   const o = new Array(16);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
@@ -1714,7 +1820,7 @@ function buildMesh(c) {
         const u = (tu + eps + cn.uv[0] * (1 - 2 * eps)) / COLS;
         const vTop = 1 - (tv + eps) / ROWS, vBot = 1 - (tv + 1 - eps) / ROWS;
         B.u.push(u, vBot + cn.uv[1] * (vTop - vBot));
-        B.l.push(FACE_LIGHT[f]);
+        B.l.push(id === TORCH ? 1.3 : FACE_LIGHT[f]);
       }
       B.i.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
     }
@@ -1845,16 +1951,53 @@ function render() {
 
   const proj = mPersp(settings.fov * Math.PI / 180, canvas.width / Math.max(1, canvas.height), 0.1, 400);
   const view = viewMatrix();
+  projMat = proj; viewMat = view;
   const cam = eyePos();
 
   const pcx = Math.floor(player.x / CHUNK), pcz = Math.floor(player.z / CHUNK);
+  const planes = frustumPlanes(mMul(proj, view));
   const list = [];
   for (const c of chunks.values()) {
     if (!c.meshO && !c.meshT) continue;
     const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));
     if (d > settings.dist) continue;
+    const wx = c.cx * CHUNK, wz = c.cz * CHUNK;
+    if (!boxInFrustum(planes, wx, 0, wz, wx + CHUNK, HEIGHT, wz + CHUNK)) continue;
     list.push({ c, d });
   }
+
+  gl.useProgram(progM);
+  gl.uniformMatrix4fv(locM.uProj, false, proj);
+  gl.uniformMatrix4fv(locM.uView, false, view);
+  gl.uniform1f(locM.uDay, 1);
+  gl.bindVertexArray(cubeVAO);
+  gl.depthMask(false);
+  const skyD = 90;
+  const th = (dayT / 0.7) * Math.PI;
+  const moonTh = th + Math.PI;
+  const body = (a, s, col) => {
+    gl.uniform3f(locM.uColor, col[0], col[1], col[2]);
+    gl.uniformMatrix4fv(locM.uMat, false, mMul(mTrans(
+      player.x + Math.cos(a) * skyD, player.y + Math.sin(a) * skyD, player.z - skyD * 0.35), mScale(s, s, s)));
+    gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
+  };
+  if (th > -0.3 && th < Math.PI + 0.3) body(th, 7, [1, 0.95, 0.55]);
+  if (moonTh > -0.3 && moonTh < Math.PI + 0.3) body(moonTh, 4.5, [0.85, 0.87, 0.95]);
+  const nightF = Math.max(0, Math.min(1, (0.62 - light) / 0.2));
+  if (nightF > 0) {
+    for (let i = 0; i < 42; i++) {
+      const a1 = hash2(i * 17 + 3, i * 31 + 7) * Math.PI * 2;
+      const a2 = hash2(i * 13 + 11, i * 7 + 29) * Math.PI * 0.45;
+      const sr = skyD * 0.92;
+      gl.uniform3f(locM.uColor, nightF, nightF, nightF * 1.05);
+      gl.uniformMatrix4fv(locM.uMat, false, mMul(mTrans(
+        player.x + Math.cos(a1) * Math.cos(a2) * sr,
+        player.y + Math.sin(a2) * sr + 8,
+        player.z + Math.sin(a1) * Math.cos(a2) * sr), mScale(0.5, 0.5, 0.5)));
+      gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
+    }
+  }
+  gl.depthMask(true);
 
   gl.useProgram(progV);
   gl.activeTexture(gl.TEXTURE0);
@@ -1945,6 +2088,11 @@ function render() {
     gl.uniform3f(locM.uColor, col[0], col[1], col[2]);
     const M = mMul(mMul(mTrans(d.x, d.y + 0.18 + bob, d.z), mRotY(gameT * 1.5 + d.phase)), mScale(0.24, 0.24, 0.24));
     gl.uniformMatrix4fv(locM.uMat, false, M);
+    gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
+  }
+  for (const p of particles) {
+    gl.uniform3f(locM.uColor, p.col[0], p.col[1], p.col[2]);
+    gl.uniformMatrix4fv(locM.uMat, false, mMul(mTrans(p.x, p.y, p.z), mScale(0.09, 0.09, 0.09)));
     gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
   }
   gl.bindVertexArray(null);
@@ -2171,7 +2319,13 @@ function refreshInv() {
     for (const pair of r.in) {
       const sp = document.createElement('span');
       const have = countOf(pair[0]);
-      sp.textContent = itemName(pair[0]) + ' ' + have + '/' + pair[1];
+      const icv = document.createElement('canvas');
+      icv.width = 16; icv.height = 16;
+      drawSlotIcon(icv.getContext('2d'), pair[0]);
+      icv.style.width = '16px'; icv.style.height = '16px'; icv.style.imageRendering = 'pixelated';
+      sp.appendChild(icv);
+      sp.appendChild(document.createTextNode(' ' + have + '/' + pair[1]));
+      sp.title = itemName(pair[0]);
       if (have < pair[1] && !mods.creative) sp.className = 'lack';
       ing.appendChild(sp);
     }
@@ -2648,6 +2802,22 @@ function updateHUD(dt) {
     for (let i = 0; i < 10; i++) drawIcon(armorCvs[i], ARMOR, ICON_PALETTES.armor, armor > 0 ? 2 : 0, 'rgba(0,0,0,0)');
   }
 
+  const layer = document.getElementById('dmg-layer');
+  if (layer) {
+    layer.innerHTML = '';
+    for (const d of dmgTexts) {
+      const sc = projectPoint(d.x, d.y, d.z);
+      if (!sc) continue;
+      const div = document.createElement('div');
+      div.className = 'dmg-text';
+      div.textContent = d.t;
+      div.style.left = Math.round(sc[0]) + 'px';
+      div.style.top = Math.round(sc[1]) + 'px';
+      div.style.opacity = Math.min(1, d.ttl * 2);
+      layer.appendChild(div);
+    }
+  }
+
   const item = hotbar[sel];
   if (item && itemKind(item) === 'gun') {
     const am = ITEMS[item].ammo || AMMO;
@@ -2698,6 +2868,8 @@ function loop(ts) {
   updateGrenades(dt);
   updateDrops(dt);
   updateWater(dt);
+  updateParticles(dt);
+  updateDmgTexts(dt);
   for (let i = mobs.length - 1; i >= 0; i--) {
     if (!updateMob(mobs[i], dt)) mobs.splice(i, 1);
   }

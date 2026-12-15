@@ -53,6 +53,12 @@
     color: #fff; font-size: 15px; text-shadow: 0 1px 3px #000; z-index: 6;
     pointer-events: none; opacity: 0; transition: opacity 0.3s;
   }
+  #dmg-layer { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
+  .dmg-text {
+    position: absolute; transform: translate(-50%, -50%);
+    color: #ffd23c; font-size: 17px; font-weight: 700;
+    text-shadow: 1px 1px 0 #000, 0 0 6px rgba(0,0,0,0.7);
+  }
   #water-overlay {
     position: fixed; inset: 0; background: rgba(20, 60, 160, 0.35);
     display: none; pointer-events: none; z-index: 4;
@@ -153,6 +159,7 @@
 <div id="hotbar"></div>
 <div id="info"></div>
 <div id="toast"></div>
+<div id="dmg-layer"></div>
 
 <div id="inv-panel" class="panel">
   <h2>Inventar &amp; Crafting</h2>

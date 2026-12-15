@@ -20,7 +20,8 @@ const api = new Function(src + '\n;return {\n' +
   'CHEST, DOOR, DOOR_OPEN, chests, chestKeyOf, chestPutFromPlayer, chestTakeToPlayer,\n' +
   'chestGet, chestContentsToPlayer, drops, spawnDrop, updateDrops, dropColor, isSolid, isOpaque, doAction,\n' +
   'TRADES, doTrade, mouseBtnState: () => mouseBtn, BED, dayT: () => dayT, setDay: v => { dayT = v; },\n' +
-  'updateWater, WATER: WATER\n};')();
+  'updateWater, WATER: WATER, isDesert, COAL_ORE, CACTUS, TORCH, COAL,\n' +
+  'frustumPlanes, boxInFrustum, particles, spawnParticles, updateParticles, dmgTexts, spawnDmgText, BLOCKS\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -294,7 +295,7 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   let found = false, ok = true;
   outer: for (let x = -100; x <= 100; x++) for (let z = -100; z <= 100; z++) {
     const h = api.height(x, z);
-    if (h >= 40) {
+    if (h >= 40 && !api.isDesert(x, z)) {
       found = true;
       if (api.getBlock(x, h, z) !== api.SNOW) ok = false;
       break outer;
@@ -947,6 +948,61 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   api.updateWater(0.5);
   check('Loch ohne Wasser-Nachbar bleibt leer', api.getBlock(dx, 19, dx) === api.AIR, api.getBlock(dx, 19, dx));
   api.setBlock(dx, 19, dx, api.STONE);
+}
+
+/* 64. Ultimate: Kohle, Kaktus, Fackel, Rezept */
+{
+  check('Kohleerz-Block existiert', !!api.BLOCKS[api.COAL_ORE] && api.BLOCKS[api.COAL_ORE].drop === api.COAL);
+  check('Kaktus-Block existiert', !!api.BLOCKS[api.CACTUS]);
+  check('Fackel-Block existiert', !!api.BLOCKS[api.TORCH] && api.BLOCKS[api.TORCH].drop === api.TORCH);
+  check('Kohle-Item existiert', !!api.ITEMS[api.COAL] && api.ITEMS[api.COAL].kind === 'mat');
+  check('Fackel-Rezept existiert', api.RECIPES.some(r => r.out === api.TORCH && r.n === 4));
+}
+
+/* 65. Ultimate: Wuesten-Biom */
+{
+  let desert = null, green = null;
+  for (let x = -800; x <= 800 && (!desert || !green); x += 7) for (let z = -800; z <= 800; z += 7) {
+    const h = api.height(x, z);
+    if (h <= api.SEA + 1) continue;
+    if (!desert && api.isDesert(x, z)) desert = { x, z, h };
+    if (!green && !api.isDesert(x, z)) green = { x, z, h };
+    if (desert && green) break;
+  }
+  check('Wueste & Gruenland existieren', !!desert && !!green);
+  if (desert) {
+    check('Wuesten-Oberflaeche ist Sand', api.getBlock(desert.x, desert.h, desert.z) === api.SAND, api.getBlock(desert.x, desert.h, desert.z));
+    let noTree = true;
+    for (let dy = 1; dy <= 6; dy++) if (api.getBlock(desert.x, desert.h + dy, desert.z) === api.LOG) noTree = false;
+    check('Wueste hat keine Baeume', noTree);
+  }
+}
+
+/* 66. Ultimate: Frustum-Culling */
+{
+  const planes = api.frustumPlanes([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+  check('frustumPlanes liefert 6 Ebenen', Array.isArray(planes) && planes.length === 6 && planes.every(p => p.length === 4));
+  check('Box vor Ebene sichtbar', api.boxInFrustum([[0, 0, -1, -1]], -1, -1, -3, 1, 1, -2) === true);
+  check('Box hinter Ebene verdeckt', api.boxInFrustum([[0, 0, -1, -1]], -1, -1, 0, 1, 1, 1) === false);
+}
+
+/* 67. Ultimate: Partikel & Schadenszahlen */
+{
+  api.particles.length = 0;
+  api.spawnParticles(10, 40, 10, [1, 0, 0], 5, 2);
+  check('Partikel spawnen', api.particles.length === 5);
+  for (let i = 0; i < 80; i++) api.updateParticles(0.05);
+  check('Partikel verschwinden', api.particles.length < 5);
+  api.particles.length = 0;
+  const p = api.player;
+  p.x = 80.5; p.y = 45; p.z = 80.5; p.dead = false;
+  api.spawnMob('pig', 90.5, 45, 90.5);
+  const pig = api.mobs[api.mobs.length - 1];
+  api.dmgTexts.length = 0;
+  api.hurtMob(pig, 3, 0, 0);
+  check('Schadenszahl erscheint', api.dmgTexts.length === 1 && api.dmgTexts[0].t === 3);
+  api.mobs.length = 0;
+  api.dmgTexts.length = 0;
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');

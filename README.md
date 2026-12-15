@@ -26,6 +26,13 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 - **Minecraft-Look**: klassische graue GUI mit 3D-Rändern, MC-Hotbar mit weißem Auswahlrahmen, MC-Himmelblau
 - **Wasser-Physik**: Löcher im Seeboden füllen sich von oben mit Wasser
 - **Lag-frei**: Block-Änderungen werden gebündelt gespeichert (kein Ruckeln bei Explosionen)
+- **Ultimate-Performance**: Frustum-Culling (nur sichtbare Chunks werden gezeichnet) für flüssige FPS
+- **Biome**: Wüsten mit Kakteen (kein Gras, keine Bäume), Schneegipfel, zugefrorene Seen, Ozeane, Wälder
+- **Neue Erze & Blöcke**: Kohleerz (tief im Stein), Fackeln (leuchten nachts!), Kaktus
+- **Himmel**: Sonne & Mond wandern über den Himmel, nachts funkelnt Sternenhimmel
+- **Kampf-Feedback**: Schadenszahlen über getroffenen Mobs, Partikel bei Treffern & Blockbruch, Rückstoß
+- **Kreaturen-KI**: Friedliche Tiere fliehen nach Treffern, Monster springen über Hindernisse
+- **Crafting-Vorschau**: Rezepte zeigen Item-Icons der Zutaten mit Bestand
 - **Mob-Beute fällt zu Boden**: Drops fliegen heraus, werden magnetisch angezogen & automatisch eingesammelt
 - **Kreaturen**: Schweine, Kühe, Schafe & Hühner (neutral, droppen Fleisch/Wolle), Zombies (jagen dich nachts), Skelette (schießen aus der Distanz), Spinnen (flink!) und Creeper (zischen & explodieren in deiner Nähe!) – alle mit Augen, Gesichtern und Bein-Laufanimation
 - **Inventar & Items**: 9-Slot-Hotbar, Sammel-Inventar mit Item-Icons („Skins") – im Minecraft-Stil: Gegenstand anklicken, er hängt am Mauszeiger, dann auf einen Hotbar-Slot klicken
@@ -89,7 +96,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-194 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops.
+211 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops.
 
 ## Technik
 
