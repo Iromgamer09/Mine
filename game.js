@@ -18,6 +18,7 @@ const COBBLE = 15, GOLD_ORE = 16, GOLD_BLOCK = 17, LAMP = 18, WOOL = 19, DIAMOND
 const STONE_BRICK = 21, PUMPKIN = 22, ICE = 23;
 const CHEST = 24, DOOR = 25, DOOR_OPEN = 26, BED = 27, COAL_ORE = 28, CACTUS = 29, TORCH = 30, LAVA = 31, OBSIDIAN = 32;
 const FARMLAND = 33, WHEAT1 = 34, WHEAT2 = 35, WHEAT3 = 36;
+const NETHERRACK = 37, GLOWSTONE = 38, PORTAL = 39;
 const COAL = 121;
 
 const BLOCKS = {
@@ -57,6 +58,9 @@ const BLOCKS = {
   [WHEAT1]:   { name: 'Weizen (jung)',  tiles: [35, 35, 35, 35, 35, 35], drop: AIR },
   [WHEAT2]:   { name: 'Weizen (wachsen)', tiles: [36, 36, 36, 36, 36, 36], drop: AIR },
   [WHEAT3]:   { name: 'Weizen (reif)', tiles: [37, 37, 37, 37, 37, 37],  drop: AIR },
+  [NETHERRACK]: { name: 'Netherrack', tiles: [38, 38, 38, 38, 38, 38],  drop: NETHERRACK },
+  [GLOWSTONE]:  { name: 'Leuchtstein', tiles: [39, 39, 39, 39, 39, 39], drop: GLOWSTONE },
+  [PORTAL]:     { name: 'Nether-Portal', tiles: [40, 40, 40, 40, 40, 40], drop: AIR },
 };
 
 /* ---------- Items (id >= 100) ---------- */
@@ -405,6 +409,88 @@ function paintHouse(b, cx, cz, H) {
   }
 }
 
+/* ---------- Nether ---------- */
+function genNetherChunk(cx, cz) {
+  const b = new Uint8Array(CHUNK * CHUNK * HEIGHT);
+  for (let lx = 0; lx < CHUNK; lx++) for (let lz = 0; lz < CHUNK; lz++) {
+    const wx = cx * CHUNK + lx, wz = cz * CHUNK + lz;
+    const floorH = 3 + Math.floor(fbm(wx * 0.02 + 500.5, wz * 0.02 + 100.5, 3) * 16);
+    const roofH = 46 + Math.floor(fbm(wx * 0.015 - 300.5, wz * 0.015 + 700.5, 2) * 8);
+    for (let y = 0; y < HEIGHT; y++) {
+      let id;
+      if (y <= floorH || y >= roofH) id = NETHERRACK;
+      else id = AIR;
+      if (id === AIR && y <= 7) id = LAVA;
+      if (id === NETHERRACK && y >= roofH - 1 && hash2(wx * 7 + y, wz * 9 - y) < 0.012) id = GLOWSTONE;
+      if (id === NETHERRACK && y <= floorH - 3 && hash2(wx * 11 + y * 5, wz * 7 - y * 3) < 0.02) id = GOLD_ORE;
+      if (id === NETHERRACK && y > 9 && y < roofH - 3 && cave3(wx, y, wz)) id = AIR;
+      b[idx3(lx, y, lz)] = id;
+    }
+  }
+  return b;
+}
+
+function portalRectOk(h0, h1, y0, y1, fixed, axis) {
+  for (let hx = h0 - 1; hx <= h1 + 1; hx++) {
+    for (let y = y0 - 1; y <= y1 + 1; y++) {
+      const border = (hx === h0 - 1 || hx === h1 + 1 || y === y0 - 1 || y === y1 + 1);
+      const bx = axis === 'x' ? hx : fixed;
+      const bz = axis === 'x' ? fixed : hx;
+      const id = getBlock(bx, y, bz);
+      if (border && id !== OBSIDIAN) return false;
+      if (!border && id !== AIR) return false;
+    }
+  }
+  return true;
+}
+function lightPortal(x, y, z) {
+  if (getBlock(x, y, z) !== AIR) return false;
+  for (const axis of ['x', 'z']) {
+    const fixed = axis === 'x' ? z : x;
+    let h0 = axis === 'x' ? x : z, h1 = h0;
+    let y0 = y, y1 = y;
+    const gid = (hx, hy) => (axis === 'x' ? getBlock(hx, hy, fixed) : getBlock(fixed, hy, hx));
+    while (h1 - h0 < 3 && gid(h0 - 1, y0) === AIR) h0--;
+    while (h1 - h0 < 3 && gid(h1 + 1, y0) === AIR) h1++;
+    while (y1 - y0 < 4 && gid(h0, y1 + 1) === AIR) y1++;
+    while (y1 - y0 < 4 && gid(h0, y0 - 1) === AIR) y0--;
+    if (portalRectOk(h0, h1, y0, y1, fixed, axis)) {
+      for (let hx = h0; hx <= h1; hx++) for (let yy = y0; yy <= y1; yy++) {
+        if (axis === 'x') setBlock(hx, yy, fixed, PORTAL);
+        else setBlock(fixed, yy, hx, PORTAL);
+      }
+      hooks.sfx('place');
+      return true;
+    }
+  }
+  return false;
+}
+
+let portalCd = 0, inPortalT = 0;
+function switchDim() {
+  const px = Math.floor(player.x), pz = Math.floor(player.z);
+  const oldDim = dim;
+  dim = dim === 0 ? 1 : 0;
+  let ty = null;
+  if (dim === 1) {
+    for (let y = 30; y >= 10; y--) {
+      if (getBlock(px, y, pz) === AIR && getBlock(px, y + 1, pz) === AIR &&
+          isSolid(getBlock(px, y - 1, pz)) && getBlock(px, y - 1, pz) !== LAVA) { ty = y; break; }
+    }
+  } else {
+    const h = height(px, pz);
+    if (h > SEA && h < HEIGHT - 6) ty = h + 1;
+  }
+  if (ty === null) { dim = oldDim; return false; }
+  setBlock(px, ty, pz, PORTAL);
+  setBlock(px, ty + 1, pz, PORTAL);
+  player.x = px + 0.5; player.y = ty; player.z = pz + 0.5;
+  player.vx = player.vy = player.vz = 0;
+  portalCd = 5;
+  hooks.toast(dim === 1 ? 'Willkommen im Nether!' : 'Zurueck in der Oberwelt!');
+  return true;
+}
+
 /* ---------- Dorf-Strukturen ---------- */
 function paintWell(b, cx, cz, W) {
   for (let dx2 = -1; dx2 <= 1; dx2++) for (let dz2 = -1; dz2 <= 1; dz2++) {
@@ -515,17 +601,19 @@ function genChunk(cx, cz) {
 
 /* ---------- Welt-Zugriff ---------- */
 const chunks = new Map();
-let edits = {};
+let dim = 0;
+let edits = { 0: {}, 1: {} };
 
-function ckey(cx, cz) { return cx + ',' + cz; }
+function ckey(cx, cz) { return dim + ':' + cx + ',' + cz; }
 
 function applyEdits(c) {
-  for (const k in edits) {
+  const ed = edits[dim] || {};
+  for (const k in ed) {
     const p = k.split(',');
     const x = +p[0], y = +p[1], z = +p[2];
     if (y < 0 || y >= HEIGHT) continue;
     if (Math.floor(x / CHUNK) === c.cx && Math.floor(z / CHUNK) === c.cz) {
-      c.blocks[idx3(x - c.cx * CHUNK, y, z - c.cz * CHUNK)] = edits[k];
+      c.blocks[idx3(x - c.cx * CHUNK, y, z - c.cz * CHUNK)] = ed[k];
     }
   }
 }
@@ -534,7 +622,7 @@ function getChunk(cx, cz) {
   const k = ckey(cx, cz);
   let c = chunks.get(k);
   if (!c) {
-    c = { cx, cz, blocks: genChunk(cx, cz), meshO: null, meshT: null, dirty: true };
+    c = { cx, cz, blocks: dim === 1 ? genNetherChunk(cx, cz) : genChunk(cx, cz), meshO: null, meshT: null, dirty: true };
     applyEdits(c);
     chunks.set(k, c);
   }
@@ -548,8 +636,8 @@ function getBlock(x, y, z) {
   return getChunk(cx, cz).blocks[idx3(x - cx * CHUNK, y, z - cz * CHUNK)];
 }
 
-function isOpaque(id) { return id !== AIR && id !== WATER && id !== GLASS && id !== DOOR_OPEN && id !== WHEAT1 && id !== WHEAT2 && id !== WHEAT3; }
-function isSolid(id) { return id !== AIR && id !== WATER && id !== DOOR_OPEN && id !== LAVA && id !== WHEAT1 && id !== WHEAT2 && id !== WHEAT3; }
+function isOpaque(id) { return id !== AIR && id !== WATER && id !== GLASS && id !== DOOR_OPEN && id !== WHEAT1 && id !== WHEAT2 && id !== WHEAT3 && id !== PORTAL; }
+function isSolid(id) { return id !== AIR && id !== WATER && id !== DOOR_OPEN && id !== LAVA && id !== WHEAT1 && id !== WHEAT2 && id !== WHEAT3 && id !== PORTAL; }
 
 function markDirty(cx, cz) {
   const c = chunks.get(ckey(cx, cz));
@@ -562,7 +650,8 @@ function setBlock(x, y, z, id) {
   const c = getChunk(cx, cz);
   const lx = x - cx * CHUNK, lz = z - cz * CHUNK;
   c.blocks[idx3(lx, y, lz)] = id;
-  edits[x + ',' + y + ',' + z] = id;
+  if (!edits[dim]) edits[dim] = {};
+  edits[dim][x + ',' + y + ',' + z] = id;
   saveEdits();
   c.dirty = true;
   if (lx === 0) markDirty(cx - 1, cz);
@@ -1156,6 +1245,7 @@ function sunHeight() {
   return (dayT < 0.7) ? Math.sin((dayT / 0.7) * Math.PI) : -Math.sin(((dayT - 0.7) / 0.3) * Math.PI);
 }
 function daylight() {
+  if (dim === 1) return 0.85;
   if (mods.alwaysDay) return 1;
   return Math.max(0.42, Math.min(1, 0.5 + sunHeight() * 0.9));
 }
@@ -1252,6 +1342,21 @@ function updateSpawns(dt) {
   mobSpawnT -= dt;
   if (mobSpawnT > 0 || mobs.length >= 16) return;
   mobSpawnT = 1.5;
+  if (dim === 1) {
+    for (let a = 0; a < 4; a++) {
+      const ang = Math.random() * Math.PI * 2, dist = 12 + Math.random() * 14;
+      const x = Math.floor(player.x + Math.cos(ang) * dist);
+      const z = Math.floor(player.z + Math.sin(ang) * dist);
+      for (let y = 30; y >= 10; y--) {
+        if (getBlock(x, y, z) === AIR && getBlock(x, y + 1, z) === AIR &&
+            isSolid(getBlock(x, y - 1, z)) && getBlock(x, y - 1, z) !== LAVA) {
+          spawnMob(Math.random() < 0.6 ? 'zombie' : 'skeleton', x + 0.5, y, z + 0.5);
+          return;
+        }
+      }
+    }
+    return;
+  }
   if (!mods.noZombies && Math.random() < 0.35) {
     const s = findCaveSpot(player.x, player.z);
     if (s) {
@@ -1555,6 +1660,7 @@ let weatherDrops = [];
 function isRaining() { return weather === 'rain'; }
 function isSnowyAt(x, z) { return height(Math.floor(x), Math.floor(z)) >= 40; }
 function updateWeather(dt) {
+  if (dim === 1) { weatherDrops.length = 0; return; }
   weatherT -= dt;
   if (weatherT <= 0) {
     if (weather === 'clear') {
@@ -1641,7 +1747,7 @@ function saveAll() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       inv, hotbar, sel, mods, settings, hp: player.hp,
-      xp: player.xp, level: player.level, ench,
+      xp: player.xp, level: player.level, ench, dim,
       px: player.x, py: player.y, pz: player.z, yaw: player.yaw, pitch: player.pitch,
     }));
     localStorage.setItem(SAVE_KEY + '_chests', JSON.stringify(chests));
@@ -1655,10 +1761,12 @@ function loadAll() {
   try {
     const e = JSON.parse(localStorage.getItem(SAVE_KEY + '_edits') || 'null');
     if (e && typeof e === 'object') edits = e;
+    if (!edits[0] || typeof edits[0] !== 'object') edits[0] = {};
+    if (!edits[1] || typeof edits[1] !== 'object') edits[1] = {};
     crops.length = 0;
-    for (const k in edits) {
+    for (const k in edits[0]) {
       const p = k.split(',');
-      const wid = edits[k];
+      const wid = edits[0][k];
       if (wid === WHEAT1 || wid === WHEAT2 || wid === WHEAT3) {
         crops.push({ x: +p[0], y: +p[1], z: +p[2], stage: wid - WHEAT1 + 1, t: Math.random() * CROP_TIME });
       }
@@ -1678,6 +1786,7 @@ function loadAll() {
         if (typeof s.settings.dist === 'number') settings.dist = Math.max(2, Math.min(6, s.settings.dist | 0));
       }
       if (typeof s.hp === 'number' && s.hp > 0) player.hp = Math.min(player.maxHp, s.hp);
+      if (s.dim === 0 || s.dim === 1) dim = s.dim;
       if (typeof s.xp === 'number' && s.xp >= 0) player.xp = s.xp;
       if (typeof s.level === 'number' && s.level >= 0) player.level = s.level;
       if (s.ench && typeof s.ench === 'object') {
@@ -1713,7 +1822,7 @@ const FACES = [
   { dir: [0, 0, 1],  corners: [{ p: [0, 0, 1], uv: [0, 0] }, { p: [1, 0, 1], uv: [1, 0] }, { p: [0, 1, 1], uv: [0, 1] }, { p: [1, 1, 1], uv: [1, 1] }] },
 ];
 const FACE_LIGHT = [0.8, 0.8, 0.5, 1.0, 0.68, 0.68];
-const TILE = 16, COLS = 8, ROWS = 5;
+const TILE = 16, COLS = 8, ROWS = 6;
 
 let canvas, gl;
 let ATLAS = null;
@@ -1919,6 +2028,14 @@ function makeAtlas() {
     if (x % 3 === 1) put(36, x, y, 140, 195, 80);
     put(37, x, y, 200, 165, 55);
     if (x % 3 !== 1 && y < 6) put(37, x, y, 225, 195, 90);
+    n = rnd(38, x, y) * 40 - 20;
+    put(38, x, y, 105 + n, 32 + n * 0.4, 30 + n * 0.4);
+    const glow = rnd(39, x, y);
+    if (glow < 0.3) put(39, x, y, 235, 205, 120);
+    else put(39, x, y, 120 + glow * 60, 95 + glow * 40, 55);
+    n = rnd(40, x, y) * 50 - 25;
+    const swirl = Math.sin((x + y) * 0.9) * 25;
+    put(40, x, y, 130 + n * 0.5 + swirl, 30 + n * 0.2, 190 + n * 0.5 + swirl, 220);
   }
   g.putImageData(img, 0, 0);
   return cv;
@@ -2246,7 +2363,7 @@ function buildMesh(c) {
         const u = (tu + eps + cn.uv[0] * (1 - 2 * eps)) / COLS;
         const vTop = 1 - (tv + eps) / ROWS, vBot = 1 - (tv + 1 - eps) / ROWS;
         B.u.push(u, vBot + cn.uv[1] * (vTop - vBot));
-        B.l.push(id === TORCH ? 1.3 : FACE_LIGHT[f]);
+        B.l.push(id === TORCH || id === GLOWSTONE ? 1.3 : (id === PORTAL ? 1.2 : FACE_LIGHT[f]));
       }
       B.i.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
     }
@@ -2373,6 +2490,7 @@ function render() {
   const sky = [0.03 + 0.44 * dayMix, 0.05 + 0.62 * dayMix, 0.09 + 0.91 * dayMix];
   let fogC = sky, fogNear = settings.dist * 16 * 0.55, fogFar = (settings.dist * 16 - 6) * (isRaining() ? 0.65 : 1);
   if (underwater) { fogC = [0.05, 0.18, 0.42]; fogNear = 2; fogFar = 20; }
+  if (dim === 1) { fogC = [0.22, 0.04, 0.04]; fogNear = 8; fogFar = Math.min(fogFar, 60); }
   gl.clearColor(fogC[0], fogC[1], fogC[2], 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -2408,9 +2526,11 @@ function render() {
       player.x + Math.cos(a) * skyD, player.y + Math.sin(a) * skyD, player.z - skyD * 0.35), mScale(s, s, s)));
     gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
   };
-  if (th > -0.3 && th < Math.PI + 0.3) body(th, 7, [1, 0.95, 0.55]);
-  if (moonTh > -0.3 && moonTh < Math.PI + 0.3) body(moonTh, 4.5, [0.85, 0.87, 0.95]);
-  const nightF = Math.max(0, Math.min(1, (0.62 - light) / 0.2));
+  if (dim === 0) {
+    if (th > -0.3 && th < Math.PI + 0.3) body(th, 7, [1, 0.95, 0.55]);
+    if (moonTh > -0.3 && moonTh < Math.PI + 0.3) body(moonTh, 4.5, [0.85, 0.87, 0.95]);
+  }
+  const nightF = (dim === 0) ? Math.max(0, Math.min(1, (0.62 - light) / 0.2)) : 0;
   if (nightF > 0) {
     for (let i = 0; i < 42; i++) {
       const a1 = hash2(i * 17 + 3, i * 31 + 7) * Math.PI * 2;
@@ -2596,6 +2716,12 @@ function updatePlayer(dt) {
   if (!mods.creative && player.hunger >= 18 && player.hp < player.maxHp && gameT - player.lastDmg > 6) {
     player.hp = Math.min(player.maxHp, player.hp + dt * 0.6);
   }
+  const feetId = getBlock(fx, Math.floor(player.y + 0.2), fz);
+  if (feetId === PORTAL && portalCd <= 0) {
+    inPortalT += dt;
+    if (inPortalT >= 1.2) { inPortalT = 0; switchDim(); }
+  } else inPortalT = 0;
+  portalCd = Math.max(0, portalCd - dt);
   if (getBlock(fx, Math.floor(player.y + 0.1), fz) === LAVA) {
     lavaT += dt;
     if (lavaT >= 0.5) { lavaT = 0; damagePlayer(3, 'lava'); }
@@ -3048,6 +3174,9 @@ function doAction(btn) {
     if (hit && hit.id === DOOR) { setBlock(hit.x, hit.y, hit.z, DOOR_OPEN); hooks.sfx('door'); mouseBtn = -1; return; }
     if (hit && hit.id === DOOR_OPEN) { setBlock(hit.x, hit.y, hit.z, DOOR); hooks.sfx('door'); mouseBtn = -1; return; }
     if (hit && hit.id === CHEST) { mouseBtn = -1; openChestUI(hit.x, hit.y, hit.z); return; }
+    if (item === TORCH && hit && hit.id === OBSIDIAN) {
+      if (lightPortal(hit.x + hit.nx, hit.y + hit.ny, hit.z + hit.nz)) { mouseBtn = -1; return; }
+    }
     if (hit && hit.id === BED) {
       mouseBtn = -1;
       if (isNight()) {
@@ -3319,7 +3448,7 @@ function updateHUD(dt) {
     infoEl.innerHTML = 'FPS: ' + fps +
       ' | XYZ: ' + player.x.toFixed(0) + ' ' + player.y.toFixed(0) + ' ' + player.z.toFixed(0) +
       ' | Blick: ' + dir +
-      ' | ' + (isNight() ? 'Nacht' : 'Tag') +
+      ' | ' + (dim === 1 ? 'Nether' : (isNight() ? 'Nacht' : 'Tag')) +
       ' | Mobs: ' + mobs.length +
       ' | Kills: ' + (player.kills || 0) +
       (mods.creative ? ' | Kreativ' : '') + (mods.fly ? ' | Flug' : '');

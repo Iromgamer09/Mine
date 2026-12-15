@@ -97,7 +97,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-264 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer mit Brunnen/Farm/Schmiede/Laternen, Schnee, Gold-/Diamanterz, Eis, Kürbisse, Höhlensysteme, Lavaseen, Obsidian), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops, XP-System (Level-Ups, Erz-XP), XP-Orbs (Splitter, Magnet-Anziehung, Einsammeln), Höhlen-Spawnpunkte, Farmen (Pflanzen, Wachstumsstufen, Ernten, Brot), Wetter (Regen/Schnee/Tropfen-Kollision), Verzauberungen (Kosten, Schärfe-Schaden, Schutz-Reduktion), Schmiede-Truhen-Loot.
+279 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer mit Brunnen/Farm/Schmiede/Laternen, Schnee, Gold-/Diamanterz, Eis, Kürbisse, Höhlensysteme, Lavaseen, Obsidian), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops, XP-System (Level-Ups, Erz-XP), XP-Orbs (Splitter, Magnet-Anziehung, Einsammeln), Höhlen-Spawnpunkte, Farmen (Pflanzen, Wachstumsstufen, Ernten, Brot), Wetter (Regen/Schnee/Tropfen-Kollision), Verzauberungen (Kosten, Schärfe-Schaden, Schutz-Reduktion), Schmiede-Truhen-Loot, Nether (Generierung, Lavameer, Leuchtstein, Portal-Rahmen, Beidseitiger Teleport).
 
 ## XP-System
 
@@ -118,6 +118,14 @@ npm test
 - Wechsel zwischen klar und Niederschlag (Regen bzw. Schnee ab Höhe 40)
 - Regen: dunklerer Himmel, kürzere Sichtweite, Tropfen-Partikel, Donnergrollen
 - Schnee: weiße Flocken in Schneebergen
+
+## Nether-Dimension
+
+- **Portal bauen:** Obsidian-Rahmen (innen mind. 1×2, außen 3×4), dann mit einer **Fackel** auf den Rahmen rechtsklicken
+- **Teleport:** 1,2 s im Portal stehen -> Wechsel zwischen Oberwelt und Nether (mit Abklingzeit)
+- **Nether:** Rote Netherrack-Welt mit Lavameer im Tiefland, Leuchtstein an der Decke, Golderz, Höhlentunneln, rotem Nebel und Dauerlicht
+- **Nether-Mobs:** Zombies und Skelette spawnen auch tagsüber
+- Beide Dimensionen werden separat gespeichert
 
 ## Dörfer
 

@@ -27,7 +27,9 @@ const api = new Function(src + '\n;return {\n' +
   'SEEDS, WHEAT, BREAD, WHEAT1, WHEAT2, WHEAT3, FARMLAND, GRASS, DIRT,\n' +
   'isRaining, updateWeather, updateWeatherDrops, weatherDrops, setWeather: v => { weather = v; }, isSnowyAt,\n' +
   'ENCH_DEFS, ench, tryEnchant, canEnchant, enchCost, meleeCd: () => meleeCd,\n' +
-  'villageExtra, chestLoot, smithyChestAt, CHEST, LAMP, WATER: WATER, inVillageArea\n};')();
+  'villageExtra, chestLoot, smithyChestAt, CHEST, LAMP, WATER: WATER, inVillageArea,\n' +
+  'genNetherChunk, lightPortal, switchDim, setDim: v => { dim = v; }, getDim: () => dim,\n' +
+  'NETHERRACK, GLOWSTONE, PORTAL, OBSIDIAN, TORCH: TORCH\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -1274,6 +1276,55 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
     check('Dorf hat Laternen', lampOk);
     check('Dorf-Strukturen liegen in inVillageArea', api.inVillageArea(ex.well.x, ex.well.z) === true);
   }
+}
+
+/* 77. Nether & Portal */
+{
+  const nb = api.genNetherChunk(0, 0);
+  const counts = {};
+  for (let i = 0; i < nb.length; i++) counts[nb[i]] = (counts[nb[i]] || 0) + 1;
+  check('Nether-Chunk enthaelt Netherrack', counts[api.NETHERRACK] > 1000, counts[api.NETHERRACK]);
+  check('Nether-Chunk enthaelt Lava-Meer', counts[api.LAVA] > 0, counts[api.LAVA]);
+  check('Nether-Chunk enthaelt Hoehlenluft', counts[api.AIR] > 500, counts[api.AIR]);
+  api.setDim(1);
+  let glow = false, lava = false;
+  for (let x = 0; x < 96 && !glow; x += 2) for (let z = 0; z < 96 && !glow; z += 2) {
+    if (api.getBlock(x, 63, z) === api.GLOWSTONE) { glow = true; break; }
+  }
+  outerN: for (let x = 0; x < 96; x += 2) for (let z = 0; z < 96; z += 2) {
+    for (let y = 5; y <= 7; y++) if (api.getBlock(x, y, z) === api.LAVA) { lava = true; break outerN; }
+  }
+  check('Nether hat Lavameer im Tiefland', lava);
+  check('Nether hat Leuchtstein an der Decke', glow);
+  check('Nether-Dach ist massiv', api.isSolid(api.getBlock(50, 62, 50)) === true);
+  check('Nether-Block ist nicht fest (Portal)', api.isSolid(api.PORTAL) === false);
+  api.setDim(0);
+  const fx0 = 350, fz0 = 350, fy0 = 40;
+  for (let ix = fx0; ix <= fx0 + 3; ix++) {
+    for (let iy = fy0; iy <= fy0 + 4; iy++) {
+      const border = (ix === fx0 || ix === fx0 + 3 || iy === fy0 || iy === fy0 + 4);
+      api.setBlock(ix, iy, fz0, border ? api.OBSIDIAN : api.AIR);
+    }
+  }
+  api.setBlock(fx0 + 1, fy0 + 2, fz0, api.AIR);
+  check('Portal anzuenden mit gueltigem Rahmen', api.lightPortal(fx0 + 1, fy0 + 2, fz0) === true);
+  check('Portal-Fuellung entsteht', api.getBlock(fx0 + 1, fy0 + 2, fz0) === api.PORTAL &&
+    api.getBlock(fx0 + 2, fy0 + 3, fz0) === api.PORTAL,
+    api.getBlock(fx0 + 1, fy0 + 2, fz0) + '/' + api.getBlock(fx0 + 2, fy0 + 3, fz0));
+  check('Portal ohne Rahmen fehlschlaegt', api.lightPortal(fx0 + 1, fy0 + 8, fz0) === false);
+  const p = api.player;
+  p.x = fx0 + 1.5; p.y = fy0 + 2; p.z = fz0 + 0.5; p.dead = false;
+  check('switchDim: Oberwelt -> Nether', api.switchDim() === true && api.getDim() === 1);
+  check('Spieler steht im Nether auf festem Boden', api.isSolid(api.getBlock(Math.floor(p.x), Math.floor(p.y) - 1, Math.floor(p.z))) === true);
+  check('Portal am Nether-Eingang vorhanden', api.getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) === api.PORTAL ||
+    api.getBlock(Math.floor(p.x), Math.floor(p.y) + 1, Math.floor(p.z)) === api.PORTAL);
+  check('switchDim: Nether -> Oberwelt', api.switchDim() === true && api.getDim() === 0);
+  check('Zurueck in der Oberwelt: Tageslicht-Welt', api.getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) === api.PORTAL ||
+    api.isSolid(api.getBlock(Math.floor(p.x), Math.floor(p.y) - 1, Math.floor(p.z))) === true);
+  for (let ix = fx0; ix <= fx0 + 3; ix++) for (let iy = fy0; iy <= fy0 + 4; iy++) {
+    api.setBlock(ix, iy, fz0, api.AIR);
+  }
+  p.x = 80.5; p.y = 45; p.z = 80.5;
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
