@@ -21,7 +21,7 @@ const api = new Function(src + '\n;return {\n' +
   'chestGet, chestContentsToPlayer, drops, spawnDrop, updateDrops, dropColor, isSolid, isOpaque, doAction,\n' +
   'TRADES, doTrade, mouseBtnState: () => mouseBtn, BED, dayT: () => dayT, setDay: v => { dayT = v; },\n' +
   'updateWater, WATER: WATER, isDesert, COAL_ORE, CACTUS, TORCH, COAL,\n' +
-  'frustumPlanes, boxInFrustum, particles, spawnParticles, updateParticles, dmgTexts, spawnDmgText, BLOCKS\n};')();
+  'frustumPlanes, boxInFrustum, particles, spawnParticles, updateParticles, dmgTexts, spawnDmgText, BLOCKS, cave3\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -1003,6 +1003,28 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   check('Schadenszahl erscheint', api.dmgTexts.length === 1 && api.dmgTexts[0].t === 3);
   api.mobs.length = 0;
   api.dmgTexts.length = 0;
+}
+
+/* 68. Hoehlensystem */
+{
+  let cave = null;
+  outer: for (let x = -400; x <= 400; x += 3) for (let z = -400; z <= 400; z += 3) {
+    const h = api.height(x, z);
+    if (h <= api.SEA + 3) continue;
+    for (let y = 8; y < h - 4; y++) {
+      if (api.cave3(x, y, z)) { cave = { x, y, z }; break outer; }
+    }
+  }
+  check('Hoehlen-Noise findet Tunnel', !!cave);
+  if (cave) check('Hoehle ist in der Welt Luft', api.getBlock(cave.x, cave.y, cave.z) === api.AIR, api.getBlock(cave.x, cave.y, cave.z));
+  check('Oberflaeche ueber Hoehlen bleibt intakt', (() => {
+    for (let i = 0; i < 50; i++) {
+      const x = (i * 97) % 300 + 200, z = (i * 53) % 300 + 200;
+      const h = api.height(x, z);
+      if (h > api.SEA + 3 && api.getBlock(x, h, z) === api.AIR) return false;
+    }
+    return true;
+  })());
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');

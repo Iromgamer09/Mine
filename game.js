@@ -176,6 +176,30 @@ function fbm(x, z, oct) {
   }
   return sum / norm;
 }
+function hash3(x, y, z) {
+  let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 2246822519) + Math.imul(z | 0, 668265263) + (SEED | 0)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 4294967296;
+}
+function valueNoise3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = sstep(xf), v = sstep(yf), w = sstep(zf);
+  const c000 = hash3(xi, yi, zi), c100 = hash3(xi + 1, yi, zi);
+  const c010 = hash3(xi, yi + 1, zi), c110 = hash3(xi + 1, yi + 1, zi);
+  const c001 = hash3(xi, yi, zi + 1), c101 = hash3(xi + 1, yi, zi + 1);
+  const c011 = hash3(xi, yi + 1, zi + 1), c111 = hash3(xi + 1, yi + 1, zi + 1);
+  const x00 = c000 + (c100 - c000) * u, x10 = c010 + (c110 - c010) * u;
+  const x01 = c001 + (c101 - c001) * u, x11 = c011 + (c111 - c011) * u;
+  const y0 = x00 + (x10 - x00) * v, y1 = x01 + (x11 - x01) * v;
+  return y0 + (y1 - y0) * w;
+}
+function cave3(x, y, z) {
+  const n1 = valueNoise3(x * 0.06, y * 0.09, z * 0.06);
+  const n2 = valueNoise3(x * 0.06 + 55.5, y * 0.09 + 33.5, z * 0.06 - 77.5);
+  return Math.abs(n1 - 0.5) < 0.055 && Math.abs(n2 - 0.5) < 0.055;
+}
 
 /* ---------- Terrain ---------- */
 const hCache = new Map();
@@ -310,6 +334,7 @@ function genChunk(cx, cz) {
              : ((y < 9 && hash2(wx * 5 - y * 91, wz * 11 + y * 43) < 0.03) ? GOLD_ORE
              : ((y < 7 && hash2(wx * 3 + y * 61, wz * 17 - y * 29) < 0.02) ? DIAMOND_ORE : STONE)));
       } else if (y <= SEA) id = (fbm(wx * 0.005 + 300.5, wz * 0.005 - 200.5, 2) < 0.4 && y === SEA) ? ICE : WATER;
+      if (id !== AIR && id !== WATER && h > SEA + 2 && y > 3 && y < h - 3 && cave3(wx, y, wz)) id = AIR;
       b[idx3(lx, y, lz)] = id;
     }
   }
@@ -327,7 +352,8 @@ function genChunk(cx, cz) {
       }
       continue;
     }
-    if (hash2(wx + 917, wz + 7919) >= 0.02) continue;
+    const forest = fbm(wx * 0.006 + 444.5, wz * 0.006 + 222.5, 2) > 0.58;
+    if (hash2(wx + 917, wz + 7919) >= (forest ? 0.055 : 0.012)) continue;
     if (inVillageArea(wx, wz)) continue;
     const th = 4 + Math.floor(hash2(wx + 333, wz + 777) * 3);
     for (let dy = th - 2; dy <= th + 1; dy++) {

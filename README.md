@@ -27,7 +27,8 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 - **Wasser-Physik**: Löcher im Seeboden füllen sich von oben mit Wasser
 - **Lag-frei**: Block-Änderungen werden gebündelt gespeichert (kein Ruckeln bei Explosionen)
 - **Ultimate-Performance**: Frustum-Culling (nur sichtbare Chunks werden gezeichnet) für flüssige FPS
-- **Biome**: Wüsten mit Kakteen (kein Gras, keine Bäume), Schneegipfel, zugefrorene Seen, Ozeane, Wälder
+- **Biome**: Wüsten mit Kakteen (kein Gras, keine Bäume), Schneegipfel, zugefrorene Seen, Ozeane, dichte Wälder
+- **Höhlensysteme**: Spaghetti-Höhlen aus 3D-Noise unter dem Terrain – mit Fackeln erkundbar
 - **Neue Erze & Blöcke**: Kohleerz (tief im Stein), Fackeln (leuchten nachts!), Kaktus
 - **Himmel**: Sonne & Mond wandern über den Himmel, nachts funkelnt Sternenhimmel
 - **Kampf-Feedback**: Schadenszahlen über getroffenen Mobs, Partikel bei Treffern & Blockbruch, Rückstoß
@@ -96,7 +97,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-211 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops.
+214 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops.
 
 ## Technik
 
