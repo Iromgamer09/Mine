@@ -64,6 +64,13 @@
   .panel .hint { font-size: 12px; color: #99a; }
   #inv-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 640px; }
   #inv-grid { display: flex; flex-wrap: wrap; gap: 6px; min-height: 56px; }
+  #inv-hotbar { display: flex; flex-wrap: wrap; gap: 6px; min-height: 56px; margin-top: 4px; }
+  .inv-item.sel { border-color: #fff; background: #2a3450; }
+  #held-item {
+    position: fixed; z-index: 60; pointer-events: none; display: none;
+    width: 36px; height: 36px; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.7));
+  }
+  #held-item canvas { width: 36px; height: 36px; image-rendering: pixelated; }
   .inv-item {
     width: 52px; height: 52px; border: 2px solid #456; border-radius: 6px; background: #1a2030;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -85,6 +92,8 @@
   .craft-row button:disabled { background: #333; color: #777; cursor: not-allowed; }
   #mods-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 380px; }
   #chest-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 640px; }
+  #trade-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 560px; }
+  #trade-list { display: flex; flex-direction: column; }
   #chest-grid, #chest-inv { display: flex; flex-wrap: wrap; gap: 6px; min-height: 56px; }
   #chest-panel h3 { font-size: 14px; color: #b8c; margin: 6px 0 2px; }
   .mod-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 4px; border-bottom: 1px solid #223; font-size: 14px; }
@@ -133,11 +142,22 @@
 
 <div id="inv-panel" class="panel">
   <h2>Inventar &amp; Crafting</h2>
-  <div class="hint">Klicke einen Gegenstand, um ihn in den gewählten Hotbar-Slot (Taste 1&ndash;9) zu legen.</div>
+  <div class="hint">Klicke einen Gegenstand an (er hängt am Mauszeiger), dann auf einen Hotbar-Slot darunter.</div>
   <div id="inv-grid"></div>
-  <h2>Crafting</h2>
+  <h3 style="font-size:14px;color:#b8c;margin:8px 0 2px">Hotbar</h3>
+  <div id="inv-hotbar"></div>
+  <h2 style="margin-top:10px">Crafting</h2>
   <div id="craft-list"></div>
   <div class="hint">E oder Esc zum Schlie&szlig;en</div>
+</div>
+
+<div id="held-item"><canvas width="32" height="32"></canvas></div>
+
+<div id="trade-panel" class="panel">
+  <h2>Dorfbewohner</h2>
+  <div class="hint">Klicke auf Handeln, um die linke Ware gegen die rechte zu tauschen.</div>
+  <div id="trade-list"></div>
+  <div class="hint">E oder Esc zum Schließen</div>
 </div>
 
 <div id="chest-panel" class="panel">

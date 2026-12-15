@@ -16,10 +16,11 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 - **First-Person**: Maussteuerung (Pointer Lock), Springen, Schwimmen, Sprinten, Fallschaden
 - **Blöcke**: abbauen, setzen, 26 Blocktypen (inkl. Glas, Ziegel, Sandsäcke, Erze, Goldblock, Lampe, Wolle, Steinziegel, Kürbisse, Eis, TNT, Schnee, Bruchstein, Kiste, Tür)
 - **Kisten**: 9-Slot-Lager, bleibt beim Speichern erhalten (Rechtsklick zum Öffnen)
-- **Türen**: per Rechtsklick öffnen & schließen – passierbar wenn offen, sicher wenn zu
+- **Türen**: per Rechtsklick öffnen & schließen – passierbar wenn offen, sicher wenn zu (kein Flackern mehr bei gehaltener Maustaste)
+- **Dorfbewohner**: spawnen in Dörfern, per Rechtsklick ansprechen & handeln (Bruchstein → Eisen, Gold → Verbandskasten, Fleisch → Diamant)
 - **Mob-Beute fällt zu Boden**: Drops fliegen heraus, werden magnetisch angezogen & automatisch eingesammelt
 - **Kreaturen**: Schweine, Kühe, Schafe & Hühner (neutral, droppen Fleisch/Wolle), Zombies (jagen dich nachts), Skelette (schießen aus der Distanz), Spinnen (flink!) und Creeper (zischen & explodieren in deiner Nähe!) – alle mit Augen, Gesichtern und Bein-Laufanimation
-- **Inventar & Items**: 9-Slot-Hotbar, Sammel-Inventar mit Item-Icons („Skins")
+- **Inventar & Items**: 9-Slot-Hotbar, Sammel-Inventar mit Item-Icons („Skins") – im Minecraft-Stil: Gegenstand anklicken, er hängt am Mauszeiger, dann auf einen Hotbar-Slot klicken
 - **Crafting**: Bretter, Stöcke, Schwert, Glas, Ziegel, Sandsäcke, Eisenbarren, Munition, Pistole, Sturmgewehr
 - **Waffen & Militär**: Schwert & Diamantschwert (Nahkampf), Pistole, Sturmgewehr, Maschinengewehr (Feuerwalze), Schrotflinte (6 Streuschüsse), Scharfschützengewehr (extrem präzise), Panzerfaust mit Raketen (explosive Projektile!), Bogen & Pfeile, Granaten (wurfbar), Schutzweste (-40% Schaden), Verbandskasten (+20 HP), Sandsäcke – Ausrüstung gibt's im Mods-Menü
 - **Mods-Menü** (Taste `M`): Flugmodus, Kreativmodus, Monster aus, Immer Tag, Kein Fallschaden, Riesige Explosionen + Militär-Loadout
@@ -80,7 +81,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-176 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler.
+185 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug.
 
 ## Technik
 

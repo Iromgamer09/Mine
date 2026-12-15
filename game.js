@@ -538,8 +538,20 @@ const MOB_TYPES = {
   chicken:{ w: 0.2,  h: 0.6, hp: 4,  speed: 1.6, hostile: false, drops: [[MEAT, 1, 1]] },
   creeper:{ w: 0.35, h: 1.6, hp: 10, speed: 2.1, hostile: true, dmg: 0, drops: [[AMMO, 0, 1]] },
   spider: { w: 0.4,  h: 0.7, hp: 8,  speed: 3.0, hostile: true, dmg: 2, drops: [[STICK, 0, 1]] },
+  villager: { w: 0.35, h: 1.8, hp: 20, speed: 1.2, hostile: false, dmg: 0, trader: true, drops: [] },
 };
 const MOB_PARTS = {
+  villager: [
+    { s: [0.5, 0.5, 0.5], o: [0, 1.55, 0], c: [0.82, 0.65, 0.5] },
+    { s: [0.09, 0.09, 0.03], o: [0.12, 1.62, 0.26], c: [0.1, 0.15, 0.2], eye: true },
+    { s: [0.09, 0.09, 0.03], o: [-0.12, 1.62, 0.26], c: [0.1, 0.15, 0.2], eye: true },
+    { s: [0.1, 0.22, 0.1], o: [0, 1.48, 0.28], c: [0.72, 0.55, 0.42] },
+    { s: [0.56, 0.85, 0.34], o: [0, 0.88, 0], c: [0.45, 0.3, 0.2] },
+    { s: [0.16, 0.16, 0.5], o: [0.32, 1.05, 0.2], c: [0.42, 0.28, 0.19] },
+    { s: [0.16, 0.16, 0.5], o: [-0.32, 1.05, 0.2], c: [0.42, 0.28, 0.19] },
+    { s: [0.18, 0.45, 0.18], o: [0.14, 0.22, 0], c: [0.35, 0.24, 0.17], leg: 1 },
+    { s: [0.18, 0.45, 0.18], o: [-0.14, 0.22, 0], c: [0.35, 0.24, 0.17], leg: -1 },
+  ],
   pig: [
     { s: [0.9, 0.55, 0.62], o: [0, 0.5, 0], c: [0.94, 0.62, 0.66] },
     { s: [0.42, 0.42, 0.42], o: [0, 0.66, 0.55], c: [0.96, 0.66, 0.7] },
@@ -746,6 +758,26 @@ function chestContentsToPlayer(x, y, z) {
   delete chests[chestKeyOf(x, y, z)];
 }
 
+/* ---------- Dorfbewohner-Handel ---------- */
+const TRADES = [
+  { give: [COBBLE, 4], get: [IRON, 1] },
+  { give: [GOLD, 2], get: [MEDKIT, 1] },
+  { give: [MEAT, 8], get: [DIAMOND, 1] },
+];
+function doTrade(i) {
+  const t = TRADES[i];
+  if (!t) return false;
+  if (countOf(t.give[0]) < t.give[1]) {
+    hooks.toast('Nicht genug ' + itemName(t.give[0]) + ' (' + countOf(t.give[0]) + '/' + t.give[1] + ')');
+    return false;
+  }
+  takeItem(t.give[0], t.give[1]);
+  addItem(t.get[0], t.get[1]);
+  hooks.toast('Gehandelt: ' + itemName(t.get[0]) + ' x' + t.get[1]);
+  hooks.sfx('pick');
+  return true;
+}
+
 function sunHeight() {
   return (dayT < 0.7) ? Math.sin((dayT / 0.7) * Math.PI) : -Math.sin(((dayT - 0.7) / 0.3) * Math.PI);
 }
@@ -847,6 +879,7 @@ function updateSpawns(dt) {
     const h = height(x, z);
     if (h <= SEA || h >= HEIGHT - 4) continue;
     if (getBlock(x, h + 1, z) !== AIR || getBlock(x, h + 2, z) !== AIR) continue;
+    if (inVillageArea(x + 0.5, z + 0.5) && Math.random() < 0.7) { spawnMob('villager', x + 0.5, h + 1.05, z + 0.5); return; }
     const roll = Math.random();
     if (isNight()) {
       if (roll < 0.4) { if (mods.noZombies) continue; spawnMob('zombie', x + 0.5, h + 1.05, z + 0.5); }
@@ -1174,7 +1207,37 @@ let ATLAS = null;
 let texAtlas = null;
 let progV, progL, progM, locV, locL, locM;
 let cubeVAO, cubeCount, hlVAO, tracerVAO, tracerBuf;
-let overlay, clickMsg, loadingEl, invPanel, modsPanel, chestPanel, deathScreen;
+let overlay, clickMsg, loadingEl, invPanel, modsPanel, chestPanel, deathScreen, tradePanel;
+let heldItem = null;
+function clearHeldItem() {
+  heldItem = null;
+  const el = document.getElementById('held-item');
+  if (el) el.style.display = 'none';
+}
+function pickUpHeld(id) {
+  heldItem = id;
+  const el = document.getElementById('held-item');
+  if (!el) return;
+  const cv = el.querySelector('canvas');
+  drawSlotIcon(cv.getContext('2d'), id);
+  el.style.display = 'block';
+  toast(itemName(id) + ' aufgenommen - klicke einen Hotbar-Slot');
+}
+function clickInvHotbar(i) {
+  if (heldItem === null) {
+    sel = i;
+    refreshHotbar();
+    refreshInv();
+    toast('Slot ' + (i + 1) + ' gewaehlt');
+    return;
+  }
+  hotbar[i] = heldItem;
+  hooks.sfx('place');
+  clearHeldItem();
+  refreshInv();
+  refreshHotbar();
+  saveAll();
+}
 let hotbarEl, healthEl, ammoEl, infoEl, toastEl, waterEl, crossEl;
 let mouseBtn = -1, actT = 0, toastT = 0, hitT = 0, saveT = 6;
 let last = 0, fps = 0, fpsC = 0, fpsT = 0, infoT = 0;
@@ -1794,14 +1857,19 @@ function render() {
   gl.uniform1f(locM.uDay, light);
   gl.bindVertexArray(cubeVAO);
   for (const e of mobs) {
-    const base = mMul(mTrans(e.x, e.y, e.z), mRotY(e.yaw));
-    const swing = Math.sin((e.animT || 0) * 6) * 0.5;
+    const swing = Math.sin((e.animT || 0) * 8) * 0.7;
+    const bob = Math.abs(Math.sin((e.animT || 0) * 8)) * 0.04;
+    const base = mMul(mTrans(e.x, e.y + bob, e.z), mRotY(e.yaw));
     for (const part of MOB_PARTS[e.type]) {
       let col = part.c;
       if (e.hurtT > 0) col = [col[0] + (1 - col[0]) * 0.65, col[1] + (1 - col[1]) * 0.65, col[2] + (1 - col[2]) * 0.65];
       gl.uniform3f(locM.uColor, col[0], col[1], col[2]);
       let M = mMul(base, mTrans(part.o[0], part.o[1], part.o[2]));
-      if (part.leg) M = mMul(M, mRotX(swing * part.leg));
+      if (part.leg) {
+        M = mMul(M, mTrans(0, part.s[1] / 2, 0));
+        M = mMul(M, mRotX(swing * part.leg));
+        M = mMul(M, mTrans(0, -part.s[1] / 2, 0));
+      }
       M = mMul(M, mScale(part.s[0], part.s[1], part.s[2]));
       gl.uniformMatrix4fv(locM.uMat, false, M);
       gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
@@ -1975,14 +2043,30 @@ function refreshInv() {
     cnt.className = 'cnt'; cnt.textContent = inv[id];
     div.appendChild(cv); div.appendChild(cnt);
     div.title = itemName(id);
-    div.addEventListener('click', () => {
-      hotbar[sel] = id;
-      refreshHotbar();
-      toast(itemName(id) + ' -> Slot ' + (sel + 1));
-    });
+    div.addEventListener('click', () => { pickUpHeld(id); });
     grid.appendChild(div);
   }
   if (ids.length === 0) grid.innerHTML = '<i style="color:#667">Inventar leer. Bloecke abbauen!</i>';
+
+  const hb = document.getElementById('inv-hotbar');
+  if (hb) {
+    hb.innerHTML = '';
+    for (let i = 0; i < 9; i++) {
+      const div = document.createElement('div');
+      div.className = 'inv-item' + (i === sel ? ' sel' : '');
+      if (hotbar[i]) {
+        const cv = document.createElement('canvas');
+        cv.width = 32; cv.height = 32;
+        drawSlotIcon(cv.getContext('2d'), hotbar[i]);
+        div.appendChild(cv);
+        div.title = itemName(hotbar[i]) + ' (Slot ' + (i + 1) + ')';
+      } else {
+        div.title = 'Slot ' + (i + 1) + ' (leer)';
+      }
+      div.addEventListener('click', () => { clickInvHotbar(i); });
+      hb.appendChild(div);
+    }
+  }
 
   const list = document.getElementById('craft-list');
   list.innerHTML = '';
@@ -2101,8 +2185,11 @@ function setState(s) {
   invPanel.style.display = s === 'inv' ? 'flex' : 'none';
   modsPanel.style.display = s === 'mods' ? 'flex' : 'none';
   chestPanel.style.display = s === 'chest' ? 'flex' : 'none';
+  tradePanel.style.display = s === 'trade' ? 'flex' : 'none';
   deathScreen.style.display = s === 'dead' ? 'flex' : 'none';
+  if (s !== 'inv' && heldItem !== null) clearHeldItem();
   if (s === 'inv') refreshInv();
+  if (s === 'trade') refreshTrade();
   if (s === 'mods') refreshMods();
   if (s === 'chest') refreshChest();
   if (s === 'playing') refreshHotbar();
@@ -2166,6 +2253,50 @@ function refreshChest() {
   if (ids.length === 0) invGrid.innerHTML = '<i style="color:#667">Inventar leer.</i>';
 }
 
+/* ---------- Handels-UI ---------- */
+let tradeMob = null;
+function openTradeUI(e) {
+  tradeMob = e;
+  setState('trade');
+  document.exitPointerLock();
+}
+function refreshTrade() {
+  const list = document.getElementById('trade-list');
+  if (!list) return;
+  list.innerHTML = '';
+  TRADES.forEach((t, i) => {
+    const row = document.createElement('div');
+    row.className = 'craft-row';
+    const give = document.createElement('div');
+    give.className = 'out';
+    const gcv = document.createElement('canvas');
+    gcv.width = 32; gcv.height = 32;
+    drawSlotIcon(gcv.getContext('2d'), t.give[0]);
+    const gname = document.createElement('span');
+    gname.textContent = itemName(t.give[0]) + ' x' + t.give[1];
+    give.appendChild(gcv); give.appendChild(gname);
+    const arrow = document.createElement('span');
+    arrow.className = 'ing';
+    arrow.textContent = '->';
+    const get = document.createElement('div');
+    get.className = 'out';
+    const ocv = document.createElement('canvas');
+    ocv.width = 32; ocv.height = 32;
+    drawSlotIcon(ocv.getContext('2d'), t.get[0]);
+    const oname = document.createElement('span');
+    oname.textContent = itemName(t.get[0]) + ' x' + t.get[1];
+    get.appendChild(ocv); get.appendChild(oname);
+    const btn = document.createElement('button');
+    btn.textContent = 'Handeln';
+    btn.disabled = countOf(t.give[0]) < t.give[1];
+    btn.addEventListener('click', () => {
+      if (doTrade(i)) { refreshTrade(); refreshHotbar(); saveAll(); }
+    });
+    row.appendChild(give); row.appendChild(arrow); row.appendChild(get); row.appendChild(btn);
+    list.appendChild(row);
+  });
+}
+
 function lock() {
   try {
     const r = canvas.requestPointerLock();
@@ -2196,10 +2327,12 @@ function doAction(btn) {
     tryBreak();
   } else if (btn === 2) {
     const eye = eyePos(), dir = playerDir();
+    const mb = raycastMobs(eye, dir, 3.5);
+    if (mb && mb.e.type === 'villager') { mouseBtn = -1; openTradeUI(mb.e); return; }
     const hit = raycastBlocks(eye[0], eye[1], eye[2], dir[0], dir[1], dir[2], REACH);
-    if (hit && hit.id === DOOR) { setBlock(hit.x, hit.y, hit.z, DOOR_OPEN); hooks.sfx('door'); return; }
-    if (hit && hit.id === DOOR_OPEN) { setBlock(hit.x, hit.y, hit.z, DOOR); hooks.sfx('door'); return; }
-    if (hit && hit.id === CHEST) { openChestUI(hit.x, hit.y, hit.z); return; }
+    if (hit && hit.id === DOOR) { setBlock(hit.x, hit.y, hit.z, DOOR_OPEN); hooks.sfx('door'); mouseBtn = -1; return; }
+    if (hit && hit.id === DOOR_OPEN) { setBlock(hit.x, hit.y, hit.z, DOOR); hooks.sfx('door'); mouseBtn = -1; return; }
+    if (hit && hit.id === CHEST) { mouseBtn = -1; openChestUI(hit.x, hit.y, hit.z); return; }
     if (item && itemKind(item) === 'gun') { shootGun(item); return; }
     if (item && itemKind(item) === 'throw') { throwGrenade(); return; }
     if (item && itemKind(item) === 'food') { eat(); return; }
@@ -2210,7 +2343,7 @@ function doAction(btn) {
 function initInput() {
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === canvas) {
-      if (state === 'menu' || state === 'inv' || state === 'mods') setState('playing');
+      if (state === 'menu' || state === 'inv' || state === 'mods' || state === 'chest' || state === 'trade') setState('playing');
     } else if (state === 'playing') {
       setState('menu');
     }
@@ -2238,17 +2371,17 @@ function initInput() {
     if (e.repeat) return;
     if (e.code === 'KeyE') {
       if (state === 'playing') { setState('inv'); document.exitPointerLock(); }
-      else if (state === 'inv') closePanels();
+      else if (state === 'inv' || state === 'trade') closePanels();
     } else if (e.code === 'KeyM') {
       if (state === 'playing') { setState('mods'); document.exitPointerLock(); }
       else if (state === 'mods') closePanels();
-    } else if (e.code === 'KeyE' && state === 'chest') {
+    } else if (e.code === 'KeyE' && (state === 'chest' || state === 'trade')) {
       closePanels();
     } else if (e.code === 'KeyF' && state === 'playing') {
       mods.fly = !mods.fly;
       toast('Flugmodus: ' + (mods.fly ? 'an' : 'aus'));
       saveAll();
-    } else if (e.code === 'Escape' && (state === 'inv' || state === 'mods' || state === 'chest')) {
+    } else if (e.code === 'Escape' && (state === 'inv' || state === 'mods' || state === 'chest' || state === 'trade')) {
       closePanels();
     } else if (state === 'playing' && e.code.startsWith('Digit')) {
       const d = +e.code.slice(5);
@@ -2256,6 +2389,13 @@ function initInput() {
     }
   });
   addEventListener('keyup', e => { keys[e.code] = false; });
+  addEventListener('mousemove', e => {
+    const el = document.getElementById('held-item');
+    if (el && el.style.display === 'block') {
+      el.style.left = (e.clientX + 8) + 'px';
+      el.style.top = (e.clientY + 8) + 'px';
+    }
+  });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseBtn = -1; });
 
   addEventListener('mousemove', e => {
@@ -2405,6 +2545,7 @@ function boot() {
   invPanel = document.getElementById('inv-panel');
   modsPanel = document.getElementById('mods-panel');
   chestPanel = document.getElementById('chest-panel');
+  tradePanel = document.getElementById('trade-panel');
   deathScreen = document.getElementById('death-screen');
   hotbarEl = document.getElementById('hotbar');
   healthEl = document.getElementById('health');

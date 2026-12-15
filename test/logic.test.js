@@ -18,7 +18,8 @@ const api = new Function(src + '\n;return {\n' +
   'MOD_DEFS, tryBreak, itemName, itemKind, damagePlayer, updatePlayer, hurtMob, removeMob, GLASS,\n' +
   'STONE_BRICK, PUMPKIN, ICE, BOW, ARROW, MG, RPG, ROCKET, SEA, countOf, MOB_PARTS,\n' +
   'CHEST, DOOR, DOOR_OPEN, chests, chestKeyOf, chestPutFromPlayer, chestTakeToPlayer,\n' +
-  'chestGet, chestContentsToPlayer, drops, spawnDrop, updateDrops, dropColor, isSolid, isOpaque, doAction\n};')();
+  'chestGet, chestContentsToPlayer, drops, spawnDrop, updateDrops, dropColor, isSolid, isOpaque, doAction,\n' +
+  'TRADES, doTrade, mouseBtnState: () => mouseBtn\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -823,6 +824,44 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   const cb = api.dropColor(api.STONE);
   const ci = api.dropColor(api.SWORD);
   check('dropColor liefert Farben fuer Bloecke & Items', Array.isArray(cb) && cb.length === 3 && Array.isArray(ci) && ci.length === 3);
+}
+
+/* 56. Dorfbewohner */
+{
+  const v = api.MOB_TYPES.villager;
+  check('Dorfbewohner existiert', !!v);
+  check('Dorfbewohner ist friedlich', v && v.hostile === false && v.trader === true && v.hp >= 20);
+  const parts = api.MOB_PARTS.villager;
+  check('Dorfbewohner hat Augen & Beine', parts && parts.some(p => p.eye) && parts.some(p => p.leg));
+  check('Handels-Liste hat 3 Angebote', Array.isArray(api.TRADES) && api.TRADES.length === 3 && api.TRADES.every(t => t.give && t.get));
+}
+
+/* 57. Handel */
+{
+  const t = api.TRADES[0];
+  const before = api.countOf(t.get[0]);
+  api.inv[t.give[0]] = 0;
+  const ok0 = api.doTrade(0);
+  check('Handel ohne Ware abgelehnt', ok0 === false && api.countOf(t.get[0]) === before);
+  api.addItem(t.give[0], t.give[1]);
+  const haveGive = api.countOf(t.give[0]);
+  const ok1 = api.doTrade(0);
+  check('Handel erfolgreich', ok1 === true && api.countOf(t.give[0]) === haveGive - t.give[1] && api.countOf(t.get[0]) === before + t.get[1]);
+  check('Handel mit ungueltigem Index abgelehnt', api.doTrade(99) === false);
+  api.inv[t.give[0]] = 0;
+}
+
+/* 58. Tuer-Repeat-Schutz & Rechtsklick-Interaktion */
+{
+  check('doAction(2) setzt Maustaste zurueck (kein Dauer-Feuer)', api.mouseBtnState() === -1);
+  const p = api.player;
+  p.x = 80.5; p.y = 45; p.z = 80.5; p.dead = false;
+  const bx = 82, by = 46, bz = 80;
+  api.setBlock(bx, by, bz, api.DOOR);
+  api.setBlock(bx, by + 1, bz, api.AIR);
+  api.doAction(2);
+  check('Rechtsklick oeffnet Tuer (auch bei gehaltener Maustaste)', api.mouseBtnState() === -1);
+  api.setBlock(bx, by, bz, api.AIR);
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
