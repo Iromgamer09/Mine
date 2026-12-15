@@ -97,13 +97,21 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-229 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse, Höhlensysteme, Lavaseen, Obsidian), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops, XP-System (Level-Ups, Kill-/Erz-XP), Höhlen-Spawnpunkte.
+240 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse, Höhlensysteme, Lavaseen, Obsidian), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops, XP-System (Level-Ups, Erz-XP), XP-Orbs (Splitter, Magnet-Anziehung, Einsammeln), Höhlen-Spawnpunkte, Farmen (Pflanzen, Wachstumsstufen, Ernten, Brot).
 
 ## XP-System
 
-- **XP sammeln:** Mobs töten (+5 feindlich, +2 passiv), Erze abbauen (Kohle +1, Eisen +2, Gold +3, Diamant +7, Obsidian +4)
+- **XP-Orbs:** Getötete Mobs lassen grüne XP-Kugeln fallen, die den Spieler magnetisch anziehen und beim Einsammeln XP geben
+- **XP sammeln:** Mobs töten (+5 feindlich, +2 passiv in Orbs), Erze abbauen (Kohle +1, Eisen +2, Gold +3, Diamant +7, Obsidian +4)
 - **Level:** Grüne XP-Leiste über der Hotbar, Level-Anzeige darüber; jedes Level braucht 10 + Level×5 XP
-- **Tod:** Alle Items und die gesammelte XP des aktuellen Levels fallen am Todesort zu Boden
+- **Tod:** Alle Items und die gesammelte XP des aktuellen Levels fallen am Todesort zu Boden (Items als Drops, XP als Orbs)
+
+## Farmen
+
+- **Anpflanzen:** Grasblöcke droppen manchmal Weizensamen; mit Samen rechtsklick auf Gras/Erde -> Ackerboden + Weizen
+- **Wachsen:** Weizen durchläuft 3 Stufen (jung -> wachsend -> reif goldgelb), je ~30 s
+- **Ernten:** Reifer Weizen droppt Weizen + Samen; junger Weizen nur Samen
+- **Brot:** 3 Weizen -> 1 Brot (heilt 5 HP); Dorfbewohner kaufen 6 Weizen für 1 Gold
 
 ## Lava & Obsidian
 

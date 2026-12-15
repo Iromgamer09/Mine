@@ -17,6 +17,7 @@ const PLANK = 8, BRICK = 9, GLASS = 10, IRON_ORE = 11, SANDBAG = 12, SNOW = 13, 
 const COBBLE = 15, GOLD_ORE = 16, GOLD_BLOCK = 17, LAMP = 18, WOOL = 19, DIAMOND_ORE = 20;
 const STONE_BRICK = 21, PUMPKIN = 22, ICE = 23;
 const CHEST = 24, DOOR = 25, DOOR_OPEN = 26, BED = 27, COAL_ORE = 28, CACTUS = 29, TORCH = 30, LAVA = 31, OBSIDIAN = 32;
+const FARMLAND = 33, WHEAT1 = 34, WHEAT2 = 35, WHEAT3 = 36;
 const COAL = 121;
 
 const BLOCKS = {
@@ -52,6 +53,10 @@ const BLOCKS = {
   [TORCH]:    { name: 'Fackel',    tiles: [31, 31, 31, 31, 31, 31],    drop: TORCH },
   [LAVA]:     { name: 'Lava',      tiles: [32, 32, 32, 32, 32, 32],    drop: AIR },
   [OBSIDIAN]: { name: 'Obsidian',  tiles: [33, 33, 33, 33, 33, 33],    drop: OBSIDIAN },
+  [FARMLAND]: { name: 'Ackerboden', tiles: [34, 34, 34, 34, 34, 34],   drop: DIRT },
+  [WHEAT1]:   { name: 'Weizen (jung)',  tiles: [35, 35, 35, 35, 35, 35], drop: AIR },
+  [WHEAT2]:   { name: 'Weizen (wachsen)', tiles: [36, 36, 36, 36, 36, 36], drop: AIR },
+  [WHEAT3]:   { name: 'Weizen (reif)', tiles: [37, 37, 37, 37, 37, 37],  drop: AIR },
 };
 
 /* ---------- Items (id >= 100) ---------- */
@@ -59,6 +64,7 @@ const STICK = 100, IRON = 101, AMMO = 102, PISTOL = 103, RIFLE = 104, SWORD = 10
 const GOLD = 107, SHOTGUN = 108, GRENADE = 109, MEDKIT = 110;
 const DIAMOND = 111, DIAMOND_SWORD = 112, SNIPER = 113, VEST = 114, APPLE = 115;
 const BOW = 116, ARROW = 117, MG = 118, RPG = 119, ROCKET = 120;
+const SEEDS = 122, WHEAT = 123, BREAD = 124;
 
 const ITEMS = {
   [STICK]:  { name: 'Stock',       kind: 'mat' },
@@ -83,6 +89,9 @@ const ITEMS = {
   [MG]:     { name: 'Maschinengewehr', kind: 'gun', dmg: 5, cd: 0.08, spread: 0.05 },
   [RPG]:    { name: 'Panzerfaust', kind: 'gun',  dmg: 0, cd: 1.6, spread: 0, projectile: true, ammoUse: 1, ammo: ROCKET },
   [ROCKET]: { name: 'Rakete',      kind: 'mat' },
+  [SEEDS]:  { name: 'Weizensamen', kind: 'mat' },
+  [WHEAT]:  { name: 'Weizen',      kind: 'mat' },
+  [BREAD]:  { name: 'Brot',        kind: 'food', heal: 5 },
 };
 
 function itemName(id) {
@@ -130,6 +139,7 @@ const RECIPES = [
   { out: ROCKET, n: 2, in: [[TNT, 1], [IRON, 2]] },
   { out: CHEST, n: 1, in: [[PLANK, 8]] },
   { out: DOOR,  n: 1, in: [[PLANK, 6]] },
+  { out: BREAD, n: 1, in: [[WHEAT, 3]] },
 ];
 
 /* ---------- Mods ---------- */
@@ -414,8 +424,8 @@ function getBlock(x, y, z) {
   return getChunk(cx, cz).blocks[idx3(x - cx * CHUNK, y, z - cz * CHUNK)];
 }
 
-function isOpaque(id) { return id !== AIR && id !== WATER && id !== GLASS && id !== DOOR_OPEN; }
-function isSolid(id) { return id !== AIR && id !== WATER && id !== DOOR_OPEN && id !== LAVA; }
+function isOpaque(id) { return id !== AIR && id !== WATER && id !== GLASS && id !== DOOR_OPEN && id !== WHEAT1 && id !== WHEAT2 && id !== WHEAT3; }
+function isSolid(id) { return id !== AIR && id !== WATER && id !== DOOR_OPEN && id !== LAVA && id !== WHEAT1 && id !== WHEAT2 && id !== WHEAT3; }
 
 function markDirty(cx, cz) {
   const c = chunks.get(ckey(cx, cz));
@@ -486,7 +496,7 @@ function raycastBlocks(ox, oy, oz, dx, dy, dz, maxDist) {
   let nx = 0, ny = 0, nz = 0, t = 0;
   for (let i = 0; i < 512; i++) {
     const id = getBlock(x, y, z);
-    if (isSolid(id) || id === DOOR_OPEN) return { x, y, z, nx, ny, nz, dist: t, id };
+    if (isSolid(id) || id === DOOR_OPEN || id === WHEAT1 || id === WHEAT2 || id === WHEAT3) return { x, y, z, nx, ny, nz, dist: t, id };
     if (tmx < tmy && tmx < tmz) { x += stepX; t = tmx; tmx += tdx; nx = -stepX; ny = 0; nz = 0; }
     else if (tmy < tmz) { y += stepY; t = tmy; tmy += tdy; nx = 0; ny = -stepY; nz = 0; }
     else { z += stepZ; t = tmz; tmz += tdz; nx = 0; ny = 0; nz = -stepZ; }
@@ -584,6 +594,7 @@ function dropAllItems() {
     delete inv[key];
   }
   for (let i = 0; i < 9; i++) hotbar[i] = null;
+  if (player.xp > 0) spawnOrbs(player.x, player.y + 0.6, player.z, player.xp);
   player.xp = 0;
   saveAll();
 }
@@ -779,7 +790,7 @@ function hurtMob(e, dmg, kx, kz) {
     }
     hooks.sfx('mobdie');
     player.kills = (player.kills || 0) + 1;
-    addXp(e.t.hostile ? 5 : 2);
+    spawnOrbs(e.x, e.y + e.h * 0.5, e.z, e.t.hostile ? 5 : 2);
     return true;
   }
   hooks.sfx('mobhit');
@@ -835,6 +846,7 @@ const DROP_ITEM_COLORS = {
   [DIAMOND_SWORD]: [0.3, 0.85, 0.9], [SNIPER]: [0.18, 0.2, 0.22], [VEST]: [0.29, 0.36, 0.23],
   [APPLE]: [0.78, 0.16, 0.16], [BOW]: [0.48, 0.35, 0.2], [ARROW]: [0.54, 0.42, 0.25],
   [MG]: [0.18, 0.2, 0.22], [RPG]: [0.24, 0.35, 0.21], [ROCKET]: [0.78, 0.16, 0.16],
+  [SEEDS]: [0.25, 0.6, 0.18], [WHEAT]: [0.83, 0.69, 0.23], [BREAD]: [0.72, 0.51, 0.24],
 };
 function dropColor(id) {
   if (id < 100 && BLOCKS[id]) return TILE_AVG[BLOCKS[id].tiles[0]] || [0.7, 0.7, 0.7];
@@ -873,6 +885,67 @@ function updateDrops(dt) {
         hooks.toast('+ ' + d.n + 'x ' + itemName(d.id));
         hooks.sfx('pick');
         drops.splice(i, 1);
+      }
+    }
+  }
+}
+
+/* ---------- Farming ---------- */
+let crops = [];
+const CROP_TIME = 30;
+function updateCrops(dt) {
+  for (let i = crops.length - 1; i >= 0; i--) {
+    const c = crops[i];
+    const expected = c.stage === 1 ? WHEAT1 : (c.stage === 2 ? WHEAT2 : WHEAT3);
+    if (getBlock(c.x, c.y, c.z) !== expected) { crops.splice(i, 1); continue; }
+    if (c.stage >= 3) continue;
+    c.t += dt;
+    if (c.t >= CROP_TIME) {
+      c.t = 0;
+      c.stage++;
+      setBlock(c.x, c.y, c.z, c.stage === 2 ? WHEAT2 : WHEAT3);
+    }
+  }
+}
+
+/* ---------- XP-Orbs ---------- */
+let orbs = [];
+function spawnOrbs(x, y, z, total) {
+  let rest = total;
+  while (rest > 0) {
+    const v = Math.min(rest, 1 + Math.floor(Math.random() * 3));
+    rest -= v;
+    orbs.push({
+      x, y, z,
+      vx: (Math.random() - 0.5) * 2, vy: 2.5 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 2,
+      val: v, ttl: 120, phase: Math.random() * Math.PI * 2,
+    });
+  }
+}
+function updateOrbs(dt) {
+  for (let i = orbs.length - 1; i >= 0; i--) {
+    const o = orbs[i];
+    o.ttl -= dt;
+    if (o.ttl <= 0) { orbs.splice(i, 1); continue; }
+    o.vy -= GRAVITY * 0.6 * dt;
+    const nx = o.x + o.vx * dt, ny = o.y + o.vy * dt, nz = o.z + o.vz * dt;
+    if (isSolid(getBlock(Math.floor(nx), Math.floor(ny - 0.1), Math.floor(nz)))) {
+      o.vy = 0; o.vx *= 0.6; o.vz *= 0.6;
+    } else {
+      o.x = nx; o.y = ny; o.z = nz;
+    }
+    if (state === 'playing' && !player.dead) {
+      const px = player.x - o.x, py = (player.y + 0.6) - o.y, pz = player.z - o.z;
+      const dist = Math.sqrt(px * px + py * py + pz * pz);
+      if (dist < 3.5 && dist > 0.01) {
+        o.vx += (px / dist) * 16 * dt;
+        o.vy += (py / dist) * 16 * dt;
+        o.vz += (pz / dist) * 16 * dt;
+      }
+      if (dist < 0.9) {
+        addXp(o.val);
+        hooks.sfx('pick');
+        orbs.splice(i, 1);
       }
     }
   }
@@ -919,6 +992,7 @@ const TRADES = [
   { give: [COBBLE, 4], get: [IRON, 1] },
   { give: [GOLD, 2], get: [MEDKIT, 1] },
   { give: [MEAT, 8], get: [DIAMOND, 1] },
+  { give: [WHEAT, 6], get: [GOLD, 1] },
 ];
 function doTrade(i) {
   const t = TRADES[i];
@@ -1255,6 +1329,15 @@ function tryBreak() {
       addItem(BLOCKS[id].drop, 1);
     }
   }
+  if (!mods.creative) {
+    if (id === GRASS && Math.random() < 0.3) { addItem(SEEDS, 1); hooks.toast('+ 1x ' + itemName(SEEDS)); }
+    if (id === WHEAT1 || id === WHEAT2) { addItem(SEEDS, 1); hooks.toast('+ 1x ' + itemName(SEEDS)); }
+    if (id === WHEAT3) {
+      const w = 1 + Math.floor(Math.random() * 2), s2 = 1 + Math.floor(Math.random() * 2);
+      addItem(WHEAT, w); addItem(SEEDS, s2);
+      hooks.toast('+ ' + w + 'x ' + itemName(WHEAT) + ', + ' + s2 + 'x ' + itemName(SEEDS));
+    }
+  }
   hooks.sfx('break');
 }
 
@@ -1262,8 +1345,13 @@ function tryPlace() {
   const item = hotbar[sel];
   if (!item) return;
   if (itemKind(item) === 'food') { eat(); return; }
-  if (itemKind(item) !== 'block') return;
   const o = eyePos(), d = playerDir();
+  if (item === SEEDS) {
+    const sh = raycastBlocks(o[0], o[1], o[2], d[0], d[1], d[2], REACH);
+    if (sh) plantSeeds(sh);
+    return;
+  }
+  if (itemKind(item) !== 'block') return;
   const hit = raycastBlocks(o[0], o[1], o[2], d[0], d[1], d[2], REACH);
   if (!hit) return;
   const tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
@@ -1279,6 +1367,18 @@ function tryPlace() {
   }
   if (!takeItem(item, 1)) { hooks.toast('Nicht mehr da: ' + itemName(item)); return; }
   setBlock(tx, ty, tz, item);
+  hooks.sfx('place');
+}
+
+function plantSeeds(hit) {
+  if (hit.ny !== 1) return;
+  if (hit.id !== GRASS && hit.id !== DIRT) return;
+  const above = getBlock(hit.x, hit.y + 1, hit.z);
+  if (above !== AIR && above !== WATER) return;
+  if (!takeItem(SEEDS, 1)) { hooks.toast('Keine Samen mehr'); return; }
+  setBlock(hit.x, hit.y, hit.z, FARMLAND);
+  setBlock(hit.x, hit.y + 1, hit.z, WHEAT1);
+  crops.push({ x: hit.x, y: hit.y + 1, z: hit.z, stage: 1, t: 0 });
   hooks.sfx('place');
 }
 
@@ -1356,6 +1456,14 @@ function loadAll() {
   try {
     const e = JSON.parse(localStorage.getItem(SAVE_KEY + '_edits') || 'null');
     if (e && typeof e === 'object') edits = e;
+    crops.length = 0;
+    for (const k in edits) {
+      const p = k.split(',');
+      const wid = edits[k];
+      if (wid === WHEAT1 || wid === WHEAT2 || wid === WHEAT3) {
+        crops.push({ x: +p[0], y: +p[1], z: +p[2], stage: wid - WHEAT1 + 1, t: Math.random() * CROP_TIME });
+      }
+    }
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
     if (s && typeof s === 'object') {
       if (s.inv && typeof s.inv === 'object') inv = s.inv;
@@ -1597,6 +1705,15 @@ function makeAtlas() {
     n = rnd(33, x, y) * 14 - 7;
     const obShine = (x + y === 8 || x + y === 9) ? 22 : 0;
     put(33, x, y, 28 + n + obShine, 20 + n + obShine, 40 + n + obShine);
+    n = rnd(34, x, y) * 10 - 5;
+    const furrow = (y % 4 < 2) ? -26 : 0;
+    put(34, x, y, 96 + n + furrow, 66 + n + furrow, 40 + n * 0.5 + furrow);
+    put(35, x, y, 130, 190, 75);
+    if (x % 5 === 2 && y > 9) put(35, x, y, 165, 215, 95);
+    put(36, x, y, 105, 160, 55);
+    if (x % 3 === 1) put(36, x, y, 140, 195, 80);
+    put(37, x, y, 200, 165, 55);
+    if (x % 3 !== 1 && y < 6) put(37, x, y, 225, 195, 90);
   }
   g.putImageData(img, 0, 0);
   return cv;
@@ -1721,6 +1838,27 @@ function drawItemIcon(g, id) {
       g.fillStyle = '#777'; g.fillRect(13, 12, 6, 12);
       g.fillStyle = '#e06000';
       g.beginPath(); g.moveTo(13, 24); g.lineTo(16, 30); g.lineTo(19, 24); g.closePath(); g.fill();
+      break;
+    case SEEDS:
+      g.fillStyle = '#3f9b2f';
+      for (let i = 0; i < 6; i++) {
+        const sx = 8 + (i % 3) * 8, sy = 10 + Math.floor(i / 3) * 9;
+        g.beginPath(); g.ellipse(sx, sy, 3, 4.5, 0.5, 0, 7); g.fill();
+      }
+      break;
+    case WHEAT:
+      g.strokeStyle = '#d4b13a'; g.lineWidth = 3;
+      for (let i = 0; i < 3; i++) {
+        g.beginPath(); g.moveTo(9 + i * 7, 28); g.lineTo(9 + i * 7, 10); g.stroke();
+        g.fillStyle = '#e8c954';
+        g.beginPath(); g.ellipse(9 + i * 7, 8, 3, 5, 0, 0, 7); g.fill();
+      }
+      break;
+    case BREAD:
+      g.fillStyle = '#b8813c';
+      g.beginPath(); g.ellipse(16, 18, 11, 7, 0, 0, 7); g.fill();
+      g.fillStyle = '#d9a55e';
+      g.beginPath(); g.ellipse(16, 16, 10, 5, 0, 0, 7); g.fill();
       break;
   }
 }
@@ -2171,6 +2309,12 @@ function render() {
     gl.uniform3f(locM.uColor, col[0], col[1], col[2]);
     const M = mMul(mMul(mTrans(d.x, d.y + 0.18 + bob, d.z), mRotY(gameT * 1.5 + d.phase)), mScale(0.24, 0.24, 0.24));
     gl.uniformMatrix4fv(locM.uMat, false, M);
+    gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
+  }
+  for (const o of orbs) {
+    const bob = Math.sin(gameT * 4 + o.phase) * 0.05;
+    gl.uniform3f(locM.uColor, 0.35, 0.9, 0.2);
+    gl.uniformMatrix4fv(locM.uMat, false, mMul(mTrans(o.x, o.y + 0.1 + bob, o.z), mScale(0.13, 0.13, 0.13)));
     gl.drawArrays(gl.TRIANGLES, 0, cubeCount);
   }
   for (const p of particles) {
@@ -2959,6 +3103,8 @@ function loop(ts) {
   updateDespawn();
   updateGrenades(dt);
   updateDrops(dt);
+  updateOrbs(dt);
+  updateCrops(dt);
   updateWater(dt);
   updateParticles(dt);
   updateDmgTexts(dt);

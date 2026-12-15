@@ -22,7 +22,9 @@ const api = new Function(src + '\n;return {\n' +
   'TRADES, doTrade, mouseBtnState: () => mouseBtn, BED, dayT: () => dayT, setDay: v => { dayT = v; },\n' +
   'updateWater, WATER: WATER, isDesert, COAL_ORE, CACTUS, TORCH, COAL,\n' +
   'frustumPlanes, boxInFrustum, particles, spawnParticles, updateParticles, dmgTexts, spawnDmgText, BLOCKS, cave3,\n' +
-  'LAVA, OBSIDIAN, findCaveSpot, addXp, xpToNext, ORE_XP\n};')();
+  'LAVA, OBSIDIAN, findCaveSpot, addXp, xpToNext, ORE_XP,\n' +
+  'orbs, spawnOrbs, updateOrbs, crops, updateCrops, CROP_TIME,\n' +
+  'SEEDS, WHEAT, BREAD, WHEAT1, WHEAT2, WHEAT3, FARMLAND, GRASS, DIRT\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -836,7 +838,7 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   check('Dorfbewohner ist friedlich', v && v.hostile === false && v.trader === true && v.hp >= 20);
   const parts = api.MOB_PARTS.villager;
   check('Dorfbewohner hat Augen & Beine', parts && parts.some(p => p.eye) && parts.some(p => p.leg));
-  check('Handels-Liste hat 3 Angebote', Array.isArray(api.TRADES) && api.TRADES.length === 3 && api.TRADES.every(t => t.give && t.get));
+  check('Handels-Liste hat 4 Angebote', Array.isArray(api.TRADES) && api.TRADES.length === 4 && api.TRADES.every(t => t.give && t.get));
 }
 
 /* 57. Handel */
@@ -1069,11 +1071,13 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   check('Mehrere Level-Ups hintereinander', p.level === 2 && p.xp === 15, p.level + '/' + p.xp);
   api.addXp(5);
   check('Level 3 nach weiterer XP', p.level === 3 && p.xp === 0, p.level + '/' + p.xp);
-  const before = p.xp;
+  api.orbs.length = 0;
   api.spawnMob('pig', 90.5, 45, 90.5);
   const pig = api.mobs[api.mobs.length - 1];
   api.hurtMob(pig, 999, 0, 0);
-  check('Kill gibt XP (+2 passiv)', p.xp === before + 2, p.xp);
+  const orbSum = api.orbs.reduce((s, o) => s + o.val, 0);
+  check('Kill laesst XP-Orbs fallen (+2 passiv)', api.orbs.length > 0 && orbSum === 2, api.orbs.length + '/' + orbSum);
+  api.orbs.length = 0;
   api.mobs.length = 0;
   p.xp = 0; p.level = 0;
   p.x = 80.5; p.y = 45; p.z = 80.5;
@@ -1099,6 +1103,58 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   let found = 0;
   for (let i = 0; i < 12; i++) if (api.findCaveSpot(350.5, 450.5)) found++;
   check('Hoehlen-Spawns werden in Hoehlen gefunden', found > 0, found);
+}
+
+/* 72. XP-Orbs */
+{
+  const p = api.player;
+  api.setState('playing');
+  p.x = 80.5; p.y = 45; p.z = 80.5; p.dead = false;
+  p.xp = 0; p.level = 0;
+  api.spawnOrbs(80.5, 45.5, 80.5, 7);
+  const total = api.orbs.reduce((s, o) => s + o.val, 0);
+  check('spawnOrbs splittet XP in mehrere Orbs', api.orbs.length >= 2 && total === 7, api.orbs.length + '/' + total);
+  api.updateOrbs(0.05);
+  check('Orb direkt am Spieler wird eingesammelt', p.xp === 7 && api.orbs.length === 0, p.xp + '/' + api.orbs.length);
+  api.spawnOrbs(81.8, 45.8, 80.5, 2);
+  for (let i = 0; i < 150; i++) api.updateOrbs(0.02);
+  check('Orbs werden angezogen und gesammelt', p.xp === 9 && api.orbs.length === 0, p.xp + '/' + api.orbs.length);
+  api.orbs.length = 0;
+  p.xp = 0; p.level = 0;
+}
+
+/* 73. Farmen: Anpflanzen, Wachsen, Ernten */
+{
+  const p = api.player;
+  api.setState('playing');
+  api.mods.creative = false;
+  p.x = 80.5; p.y = 45; p.z = 80.5; p.dead = false;
+  p.yaw = 0; p.pitch = -Math.PI / 2;
+  api.setBlock(80, 44, 80, api.GRASS);
+  api.setBlock(80, 45, 80, api.AIR);
+  api.setBlock(80, 46, 80, api.AIR);
+  api.addItem(api.SEEDS, 4);
+  api.hotbar[api.getSel()] = api.SEEDS;
+  api.tryPlace();
+  check('Samen auf Gras pflanzt Ackerboden + Weizen',
+    api.getBlock(80, 44, 80) === api.FARMLAND && api.getBlock(80, 45, 80) === api.WHEAT1,
+    api.getBlock(80, 44, 80) + '/' + api.getBlock(80, 45, 80));
+  check('Pflanzen kostet einen Samen', api.countOf(api.SEEDS) === 3, api.countOf(api.SEEDS));
+  check('Pflanzung wird im Crop-Register gefuehrt', api.crops.length === 1 && api.crops[0].stage === 1);
+  api.updateCrops(api.CROP_TIME + 0.1);
+  check('Weizen waechst auf Stufe 2', api.getBlock(80, 45, 80) === api.WHEAT2 && api.crops[0].stage === 2, api.getBlock(80, 45, 80));
+  api.updateCrops(api.CROP_TIME + 0.1);
+  check('Weizen waechst auf Stufe 3 (reif)', api.getBlock(80, 45, 80) === api.WHEAT3, api.getBlock(80, 45, 80));
+  const wheatBefore = api.countOf(api.WHEAT);
+  api.tryBreak();
+  check('Reifer Weizen droppt Weizen beim Ernten', api.countOf(api.WHEAT) > wheatBefore && api.getBlock(80, 45, 80) === api.AIR, api.countOf(api.WHEAT));
+  api.updateCrops(0.05);
+  check('Geerntetes Crop wird aus dem Register entfernt', api.crops.length === 0, api.crops.length);
+  api.addItem(api.WHEAT, 3);
+  const bread = api.RECIPES.find(r => r.out === api.BREAD);
+  check('Brot-Rezept: 3 Weizen -> Brot', !!bread && api.tryCraft(bread) && api.countOf(api.BREAD) >= 1);
+  api.setBlock(80, 44, 80, api.AIR);
+  p.pitch = 0;
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');
