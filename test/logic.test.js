@@ -26,7 +26,8 @@ const api = new Function(src + '\n;return {\n' +
   'orbs, spawnOrbs, updateOrbs, crops, updateCrops, CROP_TIME,\n' +
   'SEEDS, WHEAT, BREAD, WHEAT1, WHEAT2, WHEAT3, FARMLAND, GRASS, DIRT,\n' +
   'isRaining, updateWeather, updateWeatherDrops, weatherDrops, setWeather: v => { weather = v; }, isSnowyAt,\n' +
-  'ENCH_DEFS, ench, tryEnchant, canEnchant, enchCost, meleeCd: () => meleeCd\n};')();
+  'ENCH_DEFS, ench, tryEnchant, canEnchant, enchCost, meleeCd: () => meleeCd,\n' +
+  'villageExtra, chestLoot, smithyChestAt, CHEST, LAMP, WATER: WATER, inVillageArea\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -1232,6 +1233,47 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   api.mobs.length = 0;
   api.ench.sharp = 0; api.ench.prot = 0;
   p.hp = 20; p.level = 0;
+}
+
+/* 76. Dorf-Ueberarbeitung: Brunnen, Farm, Schmiede, Laternen */
+{
+  let ex = null;
+  outerV: for (let rx = -20; rx <= 20; rx++) for (let rz = -20; rz <= 20; rz++) {
+    const hs = api.villageHouses(rx, rz);
+    if (hs && hs.length >= 2) {
+      const e = api.villageExtra(rx, rz);
+      if (e && e.well && e.farm && e.smithy) { ex = e; break outerV; }
+    }
+  }
+  check('Dorf mit Brunnen/Farm/Schmiede existiert', !!ex, ex ? 'ok' : 'nicht gefunden');
+  if (ex) {
+    check('Brunnen hat Wasser in der Mitte', api.getBlock(ex.well.x, ex.well.ground, ex.well.z) === api.WATER,
+      api.getBlock(ex.well.x, ex.well.ground, ex.well.z));
+    check('Brunnen hat Bruchstein-Rand', api.getBlock(ex.well.x + 1, ex.well.ground, ex.well.z) === api.COBBLE,
+      api.getBlock(ex.well.x + 1, ex.well.ground, ex.well.z));
+    let wheat = false;
+    for (let dx2 = -2; dx2 <= 2 && !wheat; dx2++) for (let dz2 = -2; dz2 <= 2 && !wheat; dz2++) {
+      if (dz2 === 0) continue;
+      if (api.getBlock(ex.farm.x + dx2, ex.farm.ground + 1, ex.farm.z + dz2) === api.WHEAT3) wheat = true;
+    }
+    check('Farm hat reifen Weizen', wheat);
+    check('Farm hat Wasserkanal', api.getBlock(ex.farm.x, ex.farm.ground, ex.farm.z) === api.WATER,
+      api.getBlock(ex.farm.x, ex.farm.ground, ex.farm.z));
+    check('Schmiede enthaelt Kiste', api.getBlock(ex.chest.x, ex.chest.y, ex.chest.z) === api.CHEST,
+      api.getBlock(ex.chest.x, ex.chest.y, ex.chest.z));
+    check('smithyChestAt erkennt Schmiede-Kiste', api.smithyChestAt(ex.chest.x, ex.chest.y, ex.chest.z) === true);
+    const loot = api.chestGet(ex.chest.x, ex.chest.y, ex.chest.z);
+    check('Schmiede-Kiste wird mit Loot befuellt', Array.isArray(loot) && loot[0] && loot[0].id === api.IRON && loot[0].n >= 3,
+      loot[0] ? loot[0].id + 'x' + loot[0].n : 'leer');
+    const loot2 = api.chestLoot(ex.chest.x, ex.chest.y, ex.chest.z);
+    check('Schmiede-Loot ist deterministisch', JSON.stringify(loot) === JSON.stringify(loot2));
+    let lampOk = false;
+    for (const L of ex.lamps) {
+      if (api.getBlock(L.x, L.ground + 3, L.z) === api.LAMP) { lampOk = true; break; }
+    }
+    check('Dorf hat Laternen', lampOk);
+    check('Dorf-Strukturen liegen in inVillageArea', api.inVillageArea(ex.well.x, ex.well.z) === true);
+  }
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');

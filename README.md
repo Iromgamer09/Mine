@@ -97,7 +97,7 @@ Headless-Logiktests (Node.js, keine Abhängigkeiten):
 npm test
 ```
 
-253 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer, Schnee, Gold-/Diamanterz, Eis, Kürbisse, Höhlensysteme, Lavaseen, Obsidian), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops, XP-System (Level-Ups, Erz-XP), XP-Orbs (Splitter, Magnet-Anziehung, Einsammeln), Höhlen-Spawnpunkte, Farmen (Pflanzen, Wachstumsstufen, Ernten, Brot), Wetter (Regen/Schnee/Tropfen-Kollision), Verzauberungen (Kosten, Schärfe-Schaden, Schutz-Reduktion).
+264 Tests decken ab: Weltgenerierung (Terrain, Wasser, Bäume, Dörfer mit Brunnen/Farm/Schmiede/Laternen, Schnee, Gold-/Diamanterz, Eis, Kürbisse, Höhlensysteme, Lavaseen, Obsidian), Physik/Kollision, Fallschaden (mit/ohne Mod), Raycast, Abbauen/Platzieren, Inventar & Crafting, Schusswaffen & Munition (Streuung, Sniper, MG, Bogen, Raketen), Granaten, Nahkampf, Mob-KI (Sichtlinien-Check, Skelett-Fernkampf, Creeper-Explosion, Spinne), Rüstungsschutz, Explosionsgrößen-Mod, Schaden/Tod, Essen, Spawn-Logik, Tag/Nacht, TNT-Explosionen, Kills-Zähler, Dorfbewohner & Handel, Tür-Interaktion ohne Repeat-Bug, Hunger, Ertrinken, Bett, Tod-Drops, XP-System (Level-Ups, Erz-XP), XP-Orbs (Splitter, Magnet-Anziehung, Einsammeln), Höhlen-Spawnpunkte, Farmen (Pflanzen, Wachstumsstufen, Ernten, Brot), Wetter (Regen/Schnee/Tropfen-Kollision), Verzauberungen (Kosten, Schärfe-Schaden, Schutz-Reduktion), Schmiede-Truhen-Loot.
 
 ## XP-System
 
@@ -118,6 +118,13 @@ npm test
 - Wechsel zwischen klar und Niederschlag (Regen bzw. Schnee ab Höhe 40)
 - Regen: dunklerer Himmel, kürzere Sichtweite, Tropfen-Partikel, Donnergrollen
 - Schnee: weiße Flocken in Schneebergen
+
+## Dörfer
+
+- **Brunnen** im Dorfzentrum (3×3, Bruchstein-Rand, Wasser)
+- **Getreidefarm** (5×5): Ackerboden mit reifem Weizen, Wasserkanal, Bruchstein-Einfassung – ernten und neu anpflanzen
+- **Schmiede** (5×5): Bruchstein-Gebäude mit Türöffnung, Schmiedefeuer (Lava), Lampe und einer **Truhe mit Loot** (Eisen, Brot, Munition, manchmal Gold/Diamant)
+- **Laternen** (Holzpfosten mit Lampe) beleuchten den Dorfkern
 
 ## Verzauberungen (im Inventar, kostet XP-Level)
 

@@ -276,11 +276,87 @@ function housesNear(x, z) {
 }
 function inVillageArea(x, z) {
   const hs = housesNear(x, z);
-  if (!hs) return false;
-  for (const h of hs) {
-    if (Math.abs(h.x - x) <= h.hw + 1 && Math.abs(h.z - z) <= h.hd + 1) return true;
+  if (hs) {
+    for (const h of hs) {
+      if (Math.abs(h.x - x) <= h.hw + 1 && Math.abs(h.z - z) <= h.hd + 1) return true;
+    }
+  }
+  const rx = Math.floor(x / REGION), rz = Math.floor(z / REGION);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const ex = villageExtra(rx + dx, rz + dz);
+    if (!ex) continue;
+    if (ex.well && Math.abs(ex.well.x - x) <= 3 && Math.abs(ex.well.z - z) <= 3) return true;
+    if (ex.farm && Math.abs(ex.farm.x - x) <= 4 && Math.abs(ex.farm.z - z) <= 4) return true;
+    if (ex.smithy && Math.abs(ex.smithy.x - x) <= 4 && Math.abs(ex.smithy.z - z) <= 4) return true;
   }
   return false;
+}
+
+const villageExtraCache = new Map();
+function villageSpot(hs, cxw, czw, seed, avoid) {
+  for (let i = 0; i < 10; i++) {
+    const ang = seed * 1.7 + i * 0.63;
+    const dist = 11 + i * 1.5;
+    const x = Math.round(cxw + Math.cos(ang) * dist);
+    const z = Math.round(czw + Math.sin(ang) * dist);
+    const g = height(x, z);
+    if (g <= SEA + 1) continue;
+    let clash = false;
+    for (const h of hs) {
+      if (Math.abs(h.x - x) <= h.hw + 2 && Math.abs(h.z - z) <= h.hd + 2) { clash = true; break; }
+    }
+    if (!clash && avoid && Math.abs(avoid.x - x) < 8 && Math.abs(avoid.z - z) < 8) clash = true;
+    if (!clash) return { x, z, ground: g };
+  }
+  return null;
+}
+function villageExtra(rx, rz) {
+  const k = rx + ',' + rz;
+  if (villageExtraCache.has(k)) return villageExtraCache.get(k);
+  const hs = villageHouses(rx, rz);
+  let out = null;
+  if (hs && hs.length >= 2) {
+    let sx = 0, sz = 0;
+    for (const h of hs) { sx += h.x; sz += h.z; }
+    const cxw = Math.round(sx / hs.length), czw = Math.round(sz / hs.length);
+    const gw = height(cxw, czw);
+    if (gw > SEA + 1) {
+      out = { well: { x: cxw, z: czw, ground: gw } };
+      const sp = villageSpot(hs, cxw, czw, 1.3, null);
+      if (sp) {
+        out.smithy = sp;
+        out.chest = { x: sp.x + 1, y: sp.ground + 1, z: sp.z + 1 };
+      }
+      const fp = villageSpot(hs, cxw, czw, 4.2, out.smithy || null);
+      if (fp) out.farm = fp;
+      out.lamps = [];
+      for (const off of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
+        const lx = cxw + off[0], lz = czw + off[1];
+        const lg = height(lx, lz);
+        if (lg > SEA) out.lamps.push({ x: lx, z: lz, ground: lg });
+      }
+    }
+  }
+  villageExtraCache.set(k, out);
+  return out;
+}
+function smithyChestAt(x, y, z) {
+  const rx = Math.floor(x / REGION), rz = Math.floor(z / REGION);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const ex = villageExtra(rx + dx, rz + dz);
+    if (ex && ex.chest && ex.chest.x === x && ex.chest.y === y && ex.chest.z === z) return true;
+  }
+  return false;
+}
+function chestLoot(x, y, z) {
+  const h = n => hash2(x * 31 + y * 57 + z * 13 + n, y * 7 + z * 11 - x * 3 + n * 29);
+  const c = new Array(9).fill(null);
+  c[0] = { id: IRON, n: 3 + Math.floor(h(1) * 4) };
+  if (h(2) < 0.6) c[1] = { id: BREAD, n: 1 + Math.floor(h(3) * 3) };
+  if (h(4) < 0.5) c[2] = { id: AMMO, n: 2 + Math.floor(h(5) * 5) };
+  if (h(6) < 0.35) c[3] = { id: GOLD, n: 1 + Math.floor(h(7) * 2) };
+  if (h(8) < 0.15) c[4] = { id: DIAMOND, n: 1 };
+  return c;
 }
 
 /* ---------- Chunk-Generierung ---------- */
@@ -327,6 +403,47 @@ function paintHouse(b, cx, cz, H) {
       b[idx3(lx, base + 2, lz)] = AIR;
     }
   }
+}
+
+/* ---------- Dorf-Strukturen ---------- */
+function paintWell(b, cx, cz, W) {
+  for (let dx2 = -1; dx2 <= 1; dx2++) for (let dz2 = -1; dz2 <= 1; dz2++) {
+    const rim = Math.abs(dx2) === 1 || Math.abs(dz2) === 1;
+    const lx = W.x + dx2 - cx * CHUNK, lz = W.z + dz2 - cz * CHUNK;
+    setLocal(b, lx, W.ground - 1, lz, COBBLE, false);
+    setLocal(b, lx, W.ground, lz, rim ? COBBLE : WATER, false);
+    setLocal(b, lx, W.ground + 1, lz, rim ? COBBLE : AIR, false);
+    setLocal(b, lx, W.ground + 2, lz, AIR, false);
+  }
+}
+function paintFarm(b, cx, cz, F) {
+  for (let dx2 = -2; dx2 <= 2; dx2++) for (let dz2 = -2; dz2 <= 2; dz2++) {
+    const border = Math.abs(dx2) === 2 || Math.abs(dz2) === 2;
+    const channel = dz2 === 0 && !border;
+    const lx = F.x + dx2 - cx * CHUNK, lz = F.z + dz2 - cz * CHUNK;
+    setLocal(b, lx, F.ground, lz, border ? COBBLE : (channel ? WATER : FARMLAND), false);
+    setLocal(b, lx, F.ground + 1, lz, (!border && !channel) ? WHEAT3 : AIR, false);
+    setLocal(b, lx, F.ground + 2, lz, AIR, false);
+  }
+}
+function paintSmithy(b, cx, cz, S) {
+  for (let dx2 = -2; dx2 <= 2; dx2++) for (let dz2 = -2; dz2 <= 2; dz2++) {
+    const border = Math.abs(dx2) === 2 || Math.abs(dz2) === 2;
+    const lx = S.x + dx2 - cx * CHUNK, lz = S.z + dz2 - cz * CHUNK;
+    setLocal(b, lx, S.ground, lz, border ? COBBLE : ((dx2 === -1 && dz2 === -1) ? LAVA : COBBLE), false);
+    for (let dy = 1; dy <= 2; dy++) {
+      const doorway = (dz2 === 2 && dx2 === 0 && dy === 1);
+      setLocal(b, lx, S.ground + dy, lz, border && !doorway ? COBBLE : AIR, false);
+    }
+    setLocal(b, lx, S.ground + 3, lz, (border && dz2 === 2 && dx2 === 0) ? LAMP : AIR, false);
+  }
+  setLocal(b, S.x + 1 - cx * CHUNK, S.ground + 1, S.z + 1 - cz * CHUNK, CHEST, false);
+}
+function paintLamp(b, cx, cz, L) {
+  const lx = L.x - cx * CHUNK, lz = L.z - cz * CHUNK;
+  setLocal(b, lx, L.ground + 1, lz, LOG, true);
+  setLocal(b, lx, L.ground + 2, lz, LOG, true);
+  setLocal(b, lx, L.ground + 3, lz, LAMP, true);
 }
 
 function genChunk(cx, cz) {
@@ -385,6 +502,13 @@ function genChunk(cx, cz) {
     const hs = villageHouses(rcx + dx, rcz + dz);
     if (!hs) continue;
     for (const H of hs) paintHouse(b, cx, cz, H);
+    const ex = villageExtra(rcx + dx, rcz + dz);
+    if (ex) {
+      if (ex.farm) paintFarm(b, cx, cz, ex.farm);
+      if (ex.smithy) paintSmithy(b, cx, cz, ex.smithy);
+      if (ex.well) paintWell(b, cx, cz, ex.well);
+      for (const L of ex.lamps) paintLamp(b, cx, cz, L);
+    }
   }
   return b;
 }
@@ -976,7 +1100,7 @@ let chests = {};
 function chestKeyOf(x, y, z) { return x + ',' + y + ',' + z; }
 function chestGet(x, y, z) {
   const k = chestKeyOf(x, y, z);
-  if (!chests[k]) chests[k] = new Array(9).fill(null);
+  if (!chests[k]) chests[k] = smithyChestAt(x, y, z) ? chestLoot(x, y, z) : new Array(9).fill(null);
   return chests[k];
 }
 function chestPutFromPlayer(x, y, z, invId) {
