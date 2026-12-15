@@ -19,7 +19,8 @@ const api = new Function(src + '\n;return {\n' +
   'STONE_BRICK, PUMPKIN, ICE, BOW, ARROW, MG, RPG, ROCKET, SEA, countOf, MOB_PARTS,\n' +
   'CHEST, DOOR, DOOR_OPEN, chests, chestKeyOf, chestPutFromPlayer, chestTakeToPlayer,\n' +
   'chestGet, chestContentsToPlayer, drops, spawnDrop, updateDrops, dropColor, isSolid, isOpaque, doAction,\n' +
-  'TRADES, doTrade, mouseBtnState: () => mouseBtn, BED, dayT: () => dayT, setDay: v => { dayT = v; }\n};')();
+  'TRADES, doTrade, mouseBtnState: () => mouseBtn, BED, dayT: () => dayT, setDay: v => { dayT = v; },\n' +
+  'updateWater, WATER: WATER\n};')();
 
 let failures = 0, passed = 0;
 function check(name, cond, extra) {
@@ -928,6 +929,24 @@ const approx = (a, b, eps) => Math.abs(a - b) <= (eps || 0.01);
   check('Inventar nach Tod leer', Object.keys(api.inv).every(k => !api.inv[k] || api.inv[k] <= 0));
   p.dead = false; p.hp = 20;
   api.drops.length = 0;
+}
+
+/* 63. Wasser-Physik: Wasser fliesst in Loecher */
+{
+  const x = 500, z = 500;
+  api.setBlock(x, 30, z, api.WATER);
+  api.setBlock(x, 29, z, api.AIR);
+  api.updateWater(0.3);
+  check('Wasser fliesst nach unten in Loch', api.getBlock(x, 29, z) === api.WATER, api.getBlock(x, 29, z));
+  api.setBlock(x, 28, z, api.AIR);
+  api.updateWater(0.3);
+  check('Wasser fliesst mehrstufig tiefer', api.getBlock(x, 28, z) === api.WATER, api.getBlock(x, 28, z));
+  const dx = 600;
+  api.setBlock(dx, 20, dx, api.STONE);
+  api.setBlock(dx, 19, dx, api.AIR);
+  api.updateWater(0.5);
+  check('Loch ohne Wasser-Nachbar bleibt leer', api.getBlock(dx, 19, dx) === api.AIR, api.getBlock(dx, 19, dx));
+  api.setBlock(dx, 19, dx, api.STONE);
 }
 
 console.log('\n' + passed + ' bestanden, ' + failures + ' fehlgeschlagen');

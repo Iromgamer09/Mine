@@ -386,7 +386,42 @@ function setBlock(x, y, z, id) {
   if (lx === CHUNK - 1) markDirty(cx + 1, cz);
   if (lz === 0) markDirty(cx, cz - 1);
   if (lz === CHUNK - 1) markDirty(cx, cz + 1);
+  if (id === AIR) queueWater(x, y, z);
   return true;
+}
+
+/* ---------- Wasser-Physik (einfaches Fließen) ---------- */
+const waterQueue = new Set();
+let waterT = 0;
+function queueWater(x, y, z) {
+  if (y < 0 || y >= HEIGHT) return;
+  waterQueue.add(x + ',' + y + ',' + z);
+}
+function updateWater(dt) {
+  waterT -= dt;
+  if (waterT > 0 || waterQueue.size === 0) return;
+  waterT = 0.2;
+  const batch = Array.from(waterQueue);
+  for (const k of batch) {
+    waterQueue.delete(k);
+    const p = k.split(',');
+    const x = +p[0], y = +p[1], z = +p[2];
+    if (getBlock(x, y, z) !== AIR) continue;
+    let src = y < HEIGHT - 1 && getBlock(x, y + 1, z) === WATER;
+    if (!src && y <= SEA) {
+      src = getBlock(x + 1, y, z) === WATER || getBlock(x - 1, y, z) === WATER ||
+            getBlock(x, y, z + 1) === WATER || getBlock(x, y, z - 1) === WATER;
+    }
+    if (!src) continue;
+    setBlock(x, y, z, WATER);
+    queueWater(x, y - 1, z);
+    if (y <= SEA) {
+      queueWater(x + 1, y, z);
+      queueWater(x - 1, y, z);
+      queueWater(x, y, z + 1);
+      queueWater(x, y, z - 1);
+    }
+  }
 }
 
 /* ---------- Raycast ---------- */
@@ -1739,7 +1774,9 @@ function initGL() {
 
   const cube = { p: [], l: [] };
   for (let f = 0; f < 6; f++) {
-    for (const cn of FACES[f].corners) {
+    const cs = FACES[f].corners;
+    for (const ci of [0, 1, 2, 2, 1, 3]) {
+      const cn = cs[ci];
       cube.p.push(cn.p[0] - 0.5, cn.p[1] - 0.5, cn.p[2] - 0.5);
       cube.l.push(FACE_LIGHT[f]);
     }
@@ -2655,6 +2692,7 @@ function loop(ts) {
   updateDespawn();
   updateGrenades(dt);
   updateDrops(dt);
+  updateWater(dt);
   for (let i = mobs.length - 1; i >= 0; i--) {
     if (!updateMob(mobs[i], dt)) mobs.splice(i, 1);
   }
