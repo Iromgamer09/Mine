@@ -1773,7 +1773,7 @@ function render() {
   resize();
   const light = daylight();
   const dayMix = (light - 0.42) / 0.58;
-  const sky = [0.02 + 0.61 * dayMix, 0.03 + 0.79 * dayMix, 0.08 + 0.87 * dayMix];
+  const sky = [0.03 + 0.44 * dayMix, 0.05 + 0.62 * dayMix, 0.09 + 0.91 * dayMix];
   let fogC = sky, fogNear = settings.dist * 16 * 0.55, fogFar = settings.dist * 16 - 6;
   if (underwater) { fogC = [0.05, 0.18, 0.42]; fogNear = 2; fogFar = 20; }
   gl.clearColor(fogC[0], fogC[1], fogC[2], 1);
@@ -2046,7 +2046,7 @@ function refreshInv() {
     div.addEventListener('click', () => { pickUpHeld(id); });
     grid.appendChild(div);
   }
-  if (ids.length === 0) grid.innerHTML = '<i style="color:#667">Inventar leer. Bloecke abbauen!</i>';
+  if (ids.length === 0) grid.innerHTML = '<i style="color:#5a5a5a">Inventar leer. Bloecke abbauen!</i>';
 
   const hb = document.getElementById('inv-hotbar');
   if (hb) {
@@ -2250,7 +2250,7 @@ function refreshChest() {
     });
     invGrid.appendChild(div);
   }
-  if (ids.length === 0) invGrid.innerHTML = '<i style="color:#667">Inventar leer.</i>';
+  if (ids.length === 0) invGrid.innerHTML = '<i style="color:#5a5a5a">Inventar leer.</i>';
 }
 
 /* ---------- Handels-UI ---------- */
@@ -2424,18 +2424,60 @@ function initInput() {
 }
 
 /* ---------- HUD ---------- */
+const HEART = [
+  [0, 1, 1, 0, 0, 0, 1, 1, 0],
+  [1, 2, 2, 1, 0, 1, 2, 2, 1],
+  [1, 2, 2, 2, 1, 2, 2, 2, 1],
+  [1, 2, 2, 2, 2, 2, 2, 2, 1],
+  [0, 1, 2, 2, 2, 2, 2, 1, 0],
+  [0, 0, 1, 2, 2, 2, 1, 0, 0],
+  [0, 0, 0, 1, 2, 1, 0, 0, 0],
+  [0, 0, 0, 0, 1, 0, 0, 0, 0],
+];
+let heartCvs = [], lastHpShown = -1;
+function drawHeart(cv, mode) {
+  if (!cv) return;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, 9, 9);
+  for (let y = 0; y < HEART.length; y++) {
+    for (let x = 0; x < 9; x++) {
+      const v = HEART[y][x];
+      if (!v) continue;
+      let col = '#1b0b0b';
+      if (v === 2) {
+        if (mode === 0 || (mode === 1 && x > 4)) col = '#4a3030';
+        else col = (x <= 2 && y <= 2) ? '#ff8a80' : '#e02222';
+      }
+      g.fillStyle = col;
+      g.fillRect(x, y, 1, 1);
+    }
+  }
+}
+function buildHearts() {
+  healthEl.innerHTML = '';
+  heartCvs = [];
+  for (let i = 0; i < 10; i++) {
+    const cv = document.createElement('canvas');
+    cv.width = 9; cv.height = 9;
+    cv.className = 'heart';
+    healthEl.appendChild(cv);
+    heartCvs.push(cv);
+  }
+  lastHpShown = -1;
+}
 function updateHUD(dt) {
   toastT -= dt;
   if (toastT <= 0) toastEl.style.opacity = 0;
   hitT -= dt;
   if (hitT <= 0) crossEl.classList.remove('hit');
 
-  let hearts = '';
-  const full = Math.floor(player.hp / 2), half = player.hp % 2, empty = 10 - full - half;
-  for (let i = 0; i < full; i++) hearts += '<span style="color:#e53935">\u2764</span>';
-  if (half) hearts += '<span style="color:#e53935;opacity:0.45">\u2764</span>';
-  for (let i = 0; i < empty; i++) hearts += '<span style="color:#555">\u2764</span>';
-  healthEl.innerHTML = hearts;
+  if (player.hp !== lastHpShown) {
+    lastHpShown = player.hp;
+    for (let i = 0; i < 10; i++) {
+      const mode = player.hp >= (i + 1) * 2 ? 2 : (player.hp === i * 2 + 1 ? 1 : 0);
+      drawHeart(heartCvs[i], mode);
+    }
+  }
 
   const item = hotbar[sel];
   if (item && itemKind(item) === 'gun') {
@@ -2561,6 +2603,7 @@ function boot() {
   hooks.death = () => { setState('dead'); document.exitPointerLock(); };
 
   buildHotbarDOM();
+  buildHearts();
   initGL();
   initInput();
   refreshHotbar();
