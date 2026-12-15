@@ -24,6 +24,8 @@ Ein Minecraft-ähnliches Open-World-Spiel für den Browser – komplett ohne Abh
 - **Bett**: aus 3 Wolle + 3 Brettern craftbar – nachts Rechtsklick = Schlaf bis Morgen
 - **Tod lässt Items fallen**: wie in Minecraft fliegt das ganze Inventar am Todesort raus (5 Min einsammelbar)
 - **Minecraft-Look**: klassische graue GUI mit 3D-Rändern, MC-Hotbar mit weißem Auswahlrahmen, MC-Himmelblau
+- **Wasser-Physik**: Löcher im Seeboden füllen sich von oben mit Wasser
+- **Lag-frei**: Block-Änderungen werden gebündelt gespeichert (kein Ruckeln bei Explosionen)
 - **Mob-Beute fällt zu Boden**: Drops fliegen heraus, werden magnetisch angezogen & automatisch eingesammelt
 - **Kreaturen**: Schweine, Kühe, Schafe & Hühner (neutral, droppen Fleisch/Wolle), Zombies (jagen dich nachts), Skelette (schießen aus der Distanz), Spinnen (flink!) und Creeper (zischen & explodieren in deiner Nähe!) – alle mit Augen, Gesichtern und Bein-Laufanimation
 - **Inventar & Items**: 9-Slot-Hotbar, Sammel-Inventar mit Item-Icons („Skins") – im Minecraft-Stil: Gegenstand anklicken, er hängt am Mauszeiger, dann auf einen Hotbar-Slot klicken

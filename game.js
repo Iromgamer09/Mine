@@ -1189,10 +1189,15 @@ function updateDayNight(dt) {
 
 /* ---------- Speichern / Laden ---------- */
 const SAVE_KEY = 'voxelcraft_save_v1';
-function saveEdits() {
+let editsDirty = false;
+function saveEdits() { editsDirty = true; }
+function flushEdits() {
+  if (!editsDirty) return;
+  editsDirty = false;
   try { localStorage.setItem(SAVE_KEY + '_edits', JSON.stringify(edits)); } catch (err) {}
 }
 function saveAll() {
+  flushEdits();
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       inv, hotbar, sel, mods, settings, hp: player.hp,
@@ -2703,7 +2708,7 @@ function loop(ts) {
   render();
   updateHUD(dt);
   saveT -= dt;
-  if (saveT <= 0) { saveT = 5; saveAll(); }
+  if (saveT <= 0) { saveT = 5; saveAll(); flushEdits(); }
 
   fpsC++; fpsT += dt;
   if (fpsT >= 0.5) { fps = Math.round(fpsC / fpsT); fpsC = 0; fpsT = 0; }
@@ -2774,6 +2779,7 @@ function boot() {
   buildHearts();
   initGL();
   initInput();
+  addEventListener('beforeunload', flushEdits);
   refreshHotbar();
   setState('loading');
   preload();
